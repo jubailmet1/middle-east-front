@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "Middle East Surface Fronts: automatic front and trough analysis with a human-review loop (experimental)"
 version: 0.2.0
+doi: 10.5281/zenodo.25246476
 date-released: "2026-12-15"
 license: MIT
 repository-code: "https://github.com/jubailmet1/middle-east-front"

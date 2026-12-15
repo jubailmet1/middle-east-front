@@ -16,4 +16,4 @@ See docs/METHODS.md. Describe the reference-building protocol (case selection, a
 
 ## 4 Discussion and limits
 ## 5 Data and code availability
-Code: https://github.com/jubailmet1/middle-east-front (MIT); archive DOI: XX (Zenodo).
+Code: https://github.com/jubailmet1/middle-east-front (MIT); archive DOI: 10.5281/zenodo.25246476 (v0.2.0, Zenodo).

@@ -1,5 +1,7 @@
 # Middle East Surface Fronts — رسم الجبهات السطحية للشرق الأوسط
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25246476.svg)](https://doi.org/10.5281/zenodo.25246476)
+
 Reproduces the idea of MetPy's [Plotting Surface Analysis](https://unidata.github.io/MetPy/dev/examples/plots/Plotting_Surface_Analysis.html)
 example for the Middle East: decode a text surface-analysis bulletin (WPC CODSUS style) and draw
 highs, lows, troughs and fronts with traditional meteorological symbols (MetPy `ColdFront`, `WarmFront`, ...).
