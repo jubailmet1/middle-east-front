@@ -28,6 +28,7 @@ import xarray as xr
 from scipy.ndimage import gaussian_filter, maximum_filter, minimum_filter, uniform_filter
 from shapely.geometry import Point
 
+import fronts_auto as fa
 import plot_me_fronts as pm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,20 +44,21 @@ def latest_cycle(now=None):
     return t.replace(hour=t.hour // 6 * 6, minute=0, second=0, microsecond=0, tzinfo=None)
 
 
-def grib_url(cycle, fhr):
+def grib_url(cycle, fhr, level=850):
     d, h = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
     q = (f"dir=%2Fgfs.{d}%2F{h}%2Fatmos&file=gfs.t{h}z.pgrb2.0p25.f{fhr:03d}"
-         "&var_PRMSL=on&lev_mean_sea_level=on&var_HGT=on&lev_surface=on&subregion="
+         "&var_PRMSL=on&var_HGT=on&var_PRES=on&var_TMP=on&var_RH=on&var_UGRD=on&var_VGRD=on"
+         f"&lev_mean_sea_level=on&lev_surface=on&lev_{level}_mb=on&subregion="
          + "".join(f"&{k}={v}" for k, v in BOX.items()))
     return f"{NOMADS}?{q}"
 
 
-def fetch(cycle, fhr):
+def fetch(cycle, fhr, level=850):
     os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, f"gfs_mslp_orog_{cycle:%Y%m%d%H}_f{fhr:03d}.grib2")
+    path = os.path.join(CACHE, f"gfs_fronts_{cycle:%Y%m%d%H}_f{fhr:03d}_{level}.grib2")
     if os.path.exists(path) and os.path.getsize(path) > 1000:
         return path
-    req = urllib.request.Request(grib_url(cycle, fhr), headers={"User-Agent": "middle-east-fronts"})
+    req = urllib.request.Request(grib_url(cycle, fhr, level), headers={"User-Agent": "middle-east-fronts"})
     with urllib.request.urlopen(req, timeout=90) as r:
         data = r.read()
     if data[:4] != b"GRIB":
@@ -66,13 +68,13 @@ def fetch(cycle, fhr):
     return path
 
 
-def get_field(cycle, fhr, tries=4):
+def get_field(cycle, fhr, level=850, tries=4):
     """يحمّل الدورة المطلوبة، وإن لم تتوفر يرجع للدورات الأقدم (إذا لم تُحدَّد الدورة يدوياً)."""
     last = None
     for k in range(tries):
         c = cycle - dt.timedelta(hours=6 * k)
         try:
-            return c, fetch(c, fhr)
+            return c, fetch(c, fhr, level)
         except (urllib.error.URLError, RuntimeError) as e:
             last = e
             print(f"تعذر تحميل دورة {c:%Y-%m-%d %HZ}: {e}", file=sys.stderr)
@@ -111,7 +113,16 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cycle", help="YYYYMMDDHH (UTC)؛ الافتراضي أحدث دورة")
     ap.add_argument("--fhr", type=int, default=0, help="ساعة التوقع (0 = تحليل)")
-    ap.add_argument("--fronts", help="ملف نشرة جبهات يدوية (يُستعمل منه الجبهات والمحاور فقط)")
+    ap.add_argument("--fronts", help="ملف نشرة جبهات يدوية بدل الكشف الآلي (الجبهات والمحاور فقط)")
+    ap.add_argument("--no-fronts", action="store_true", help="بدون جبهات")
+    ap.add_argument("--save-bulletin", help="يحفظ المراكز والجبهات في نشرة نصية قابلة للتعديل")
+    ap.add_argument("--level", type=int, default=850, choices=(850, 925, 700),
+                    help="مستوى حقول الكشف (hPa)")
+    ap.add_argument("--gmin", type=float, default=2.5, help="عتبة تدرج θw (كلفن/100كم)")
+    ap.add_argument("--gtheta", type=float, default=1.5, help="عتبة تدرج θ الجاف (كلفن/100كم)")
+    ap.add_argument("--min-lat", type=float, default=18.0, help="أدنى خط عرض لكشف الجبهات")
+    ap.add_argument("--sigma", type=float, default=0.75, help="صقل الحقول (درجات)")
+    ap.add_argument("--min-len", type=float, default=500.0, help="أقل طول للجبهة (كم)")
     ap.add_argument("--interval", type=int, default=4, help="فاصل الضغط المتساوي (hPa)")
     ap.add_argument("-o", "--out", default=os.path.join(HERE, "gfs_middle_east.png"))
     ap.add_argument("--dpi", type=int, default=160)
@@ -119,19 +130,34 @@ def main():
 
     if a.cycle:
         cycle = dt.datetime.strptime(a.cycle, "%Y%m%d%H")
-        path, cyc = fetch(cycle, a.fhr), cycle
+        path, cyc = fetch(cycle, a.fhr, a.level), cycle
     else:
-        cyc, path = get_field(latest_cycle(), a.fhr)
+        cyc, path = get_field(latest_cycle(), a.fhr, a.level)
 
     def opn(level):
         return xr.open_dataset(path, engine="cfgrib", backend_kwargs={
             "indexpath": "", "filter_by_keys": {"typeOfLevel": level}})
-    ds, dso = opn("meanSea"), opn("surface")
+    ds, dso, dsi = opn("meanSea"), opn("surface"), opn("isobaricInhPa")
     lon, lat = ds.longitude.values, ds.latitude.values
     p = ds.prmsl.values / 100.0                      # Pa -> hPa
     elev = dso.orog.values                           # م
     valid = pd.Timestamp(ds.valid_time.values).to_pydatetime()
     centers = find_centers(lon, lat, p, elev)
+    centers["valid"] = valid
+
+    if a.no_fronts:
+        fronts = centers.iloc[0:0]
+    elif a.fronts:
+        fr = pm.parse_bulletin(a.fronts)
+        fronts = fr[fr.feature.isin(pm.FRONTS)]
+    else:
+        fronts = fa.detect_fronts(lon, lat, dsi.t.values, dsi.r.values, dsi.u.values,
+                                  dsi.v.values, dso.sp.values / 100.0, valid_time=valid,
+                                  level=float(a.level), sigma_deg=a.sigma, gmin=a.gmin, gtheta_min=a.gtheta,
+                                  min_len_km=a.min_len, min_lat=a.min_lat)
+    if a.save_bulletin:
+        fa.to_bulletin(centers, fronts, valid, a.save_bulletin,
+                       note="MANUAL FRONTS" if a.fronts else "AUTO-GENERATED FROM GFS (TFP)")
 
     countries, res = pm.load_countries()
     proj = ccrs.LambertConformal(central_longitude=45, central_latitude=27,
@@ -149,13 +175,14 @@ def main():
     ax.clabel(cs, levels=list(levels), fmt="%d", fontsize=8, inline=True)
 
     pm.plot_features(ax, centers)
-    if a.fronts:
-        fr = pm.parse_bulletin(a.fronts)
-        pm.plot_features(ax, fr[fr.feature.isin(pm.FRONTS)])
+    pm.plot_features(ax, fronts, do_smooth=bool(a.fronts))   # الآلية مصقولة مسبقاً
+    keys = [k for k in ("COLD", "WARM", "OCFNT", "STNRY", "TROF") if (fronts.feature == k).any()]
+    pm.draw_legend(fig, keys)
 
     fig.text(0.5, 0.945, pm.ar("ضغط سطح البحر والمرتفعات والمنخفضات – الشرق الأوسط"),
              ha="center", fontsize=18, fontweight="bold")
-    note = "hand-drawn fronts overlaid" if a.fronts else "no fronts"
+    note = ("manual fronts" if a.fronts else "no fronts" if a.no_fronts
+            else f"auto fronts (TFP, {a.level} hPa)")
     fig.text(0.5, 0.905,
              f"GFS 0.25°  |  cycle {cyc:%Y-%m-%d %H}Z +{a.fhr:03d}h  |  "
              f"valid {valid:%Y-%m-%d %H}:00 UTC  |  {note}",
@@ -165,7 +192,8 @@ def main():
              f"MetPy · Cartopy · Natural Earth {res}", fontsize=8, color="#6b7280")
     fig.savefig(a.out, dpi=a.dpi, facecolor="white")
     print(f"saved {a.out} | cycle {cyc:%Y-%m-%d %HZ} f{a.fhr:03d} | "
-          f"highs={int((centers.feature == 'HIGH').sum())} lows={int((centers.feature == 'LOW').sum())}")
+          f"highs={int((centers.feature == 'HIGH').sum())} lows={int((centers.feature == 'LOW').sum())} "
+          f"fronts={fronts.feature.value_counts().to_dict()}")
 
 
 if __name__ == "__main__":

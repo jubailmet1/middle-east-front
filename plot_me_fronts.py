@@ -52,7 +52,7 @@ def decode_coords(token):
     digits = token[:-1] if hemi in "EW" else token
     if hemi not in "EW":
         hemi = "W"  # الافتراضي في نشرات WPC
-    split = 3 if len(digits) == 7 else len(digits) // 2
+    split = {7: 3, 9: 4}.get(len(digits), len(digits) // 2)   # 9 أرقام = مئات الدرجة
     lat = int(digits[:split]) / 10.0
     lon = int(digits[split:]) / 10.0
     return (lon if hemi == "E" else -lon), lat
@@ -179,7 +179,7 @@ def front_styles(size=6, spacing=1.0):
     }
 
 
-def plot_features(ax, df):
+def plot_features(ax, df, do_smooth=True):
     styles = front_styles()
     for _, r in df.iterrows():
         f = r.feature
@@ -196,32 +196,32 @@ def plot_features(ax, df):
                     path_effects=[pe.withStroke(linewidth=3, foreground="white")])
         else:
             xs, ys = r.geometry.xy
-            x, y = smooth(list(xs), list(ys))
+            x, y = smooth(list(xs), list(ys)) if do_smooth else (np.array(xs), np.array(ys))
             ax.plot(x, y, transform=PC, zorder=5, **styles[f])
 
 
-def draw_legend(fig):
-    """مفتاح الرموز بالعربية (أسفل اليمين)."""
-    lax = fig.add_axes([0.745, 0.115, 0.20, 0.235])
-    lax.set_xlim(0, 1); lax.set_ylim(0, 7); lax.axis("off")
+def draw_legend(fig, keys=("COLD", "WARM", "OCFNT", "STNRY", "TROF")):
+    """مفتاح الرموز بالعربية (أسفل اليمين) للأنواع المطلوبة فقط."""
+    names = {"COLD": "جبهة باردة", "WARM": "جبهة دافئة", "OCFNT": "جبهة مغلقة",
+             "STNRY": "جبهة ثابتة", "TROF": "محور منخفض جوي"}
+    items = [(names[k], k) for k in keys]
+    rows = len(items) + 1
+    lax = fig.add_axes([0.745, 0.115, 0.20, 0.0392 * rows])
+    lax.set_xlim(0, 1); lax.set_ylim(0, rows * 1.17); lax.axis("off")
     lax.patch.set_visible(False)
-    box = plt.Rectangle((0, 0), 1, 7, transform=lax.transData, fc="white",
-                        ec="#9aa0a8", lw=0.8, alpha=0.93, zorder=0)
-    lax.add_patch(box)
+    lax.add_patch(plt.Rectangle((0, 0), 1, rows * 1.17, transform=lax.transData, fc="white",
+                                ec="#9aa0a8", lw=0.8, alpha=0.93, zorder=0))
     st = front_styles(size=5, spacing=1.0)
-    items = [("جبهة باردة", "COLD"), ("جبهة دافئة", "WARM"), ("جبهة مغلقة", "OCFNT"),
-             ("جبهة ثابتة", "STNRY"), ("محور منخفض جوي", "TROF")]
     for i, (label, key) in enumerate(items):
-        y = 6.1 - i * 1.05
+        y = rows * 1.17 - 0.75 - i * 1.17
         x = np.linspace(0.06, 0.40, 60)
         lax.plot(x, np.full_like(x, y), zorder=3, **st[key])
         lax.text(0.94, y, ar(label), ha="right", va="center", fontsize=10)
-    lax.text(0.10, 0.75, "H", color="#1f4fd8", fontsize=17, fontweight="bold",
+    lax.text(0.10, 0.65, "H", color="#1f4fd8", fontsize=17, fontweight="bold",
              ha="center", va="center")
-    lax.text(0.30, 0.75, "L", color="#d62728", fontsize=17, fontweight="bold",
+    lax.text(0.30, 0.65, "L", color="#d62728", fontsize=17, fontweight="bold",
              ha="center", va="center")
-    lax.text(0.94, 0.75, ar("مرتفع / منخفض (hPa)"), ha="right", va="center",
-             fontsize=10)
+    lax.text(0.94, 0.65, ar("مرتفع / منخفض (hPa)"), ha="right", va="center", fontsize=10)
 
 
 def main():
