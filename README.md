@@ -8,6 +8,17 @@ highs, lows, troughs and fronts with traditional meteorological symbols (MetPy `
 
 > The bundled bulletin is **synthetic / illustrative**, not an operational analysis.
 
+## What's new in v0.2.0
+
+- **Review & correction web editor** (`docs/review/`): load an automatic analysis, move/add/delete fronts, save a `ref_v1` JSON. This is how a human reference set gets built.
+- **`evaluate.py`**: length-weighted POD / SR / CSI of the automatic fronts against analyst references.
+- **Regional features (experimental)**: pressure-trough axes (e.g. Red Sea trough) from the MSLP Hessian ridge, and a NW wind-surge (shamal) overlay from GFS 10 m wind.
+- **Second model**: `ifs_source.py` (ECMWF open data, *not yet tested on live data*) and `consensus.py` (two-model agreement).
+- **Automatic runs**: `run_daily.py` + `.github/workflows/daily.yml` (every 6 h) → `docs/` (GitHub Pages) + a compact JSON archive.
+- Bug fix: 9-digit (hundredths-of-degree) bulletin tokens were decoded 10x too small.
+
+> **Status: experimental.** Not validated against human analyses; an aid for the analyst, not an operational product. See [docs/METHODS.md](docs/METHODS.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Arabic README: [README.ar.md](README.ar.md).
+
 ## Why a custom parser?
 MetPy's `parse_wpc_surface_bulletin` assumes western longitudes (North America). This project
 uses the same bulletin structure but each coordinate carries an `E`/`W` suffix:

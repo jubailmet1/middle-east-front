@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Middle East Surface Fronts: automatic front and trough analysis with a human-review loop (experimental)"
+version: 0.2.0
+date-released: "2026-12-15"
+license: MIT
+repository-code: "https://github.com/jubailmet1/middle-east-front"
+authors:
+  - alias: "jubailmet1"
+keywords: [meteorology, weather fronts, Middle East, GFS, MetPy, thermal front parameter]
+abstract: "Experimental open-source tool that detects surface fronts and trough axes over the Middle East from GFS data and provides a web editor and scoring script to build and use human reference analyses."
