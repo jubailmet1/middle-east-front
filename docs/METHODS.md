@@ -28,3 +28,6 @@ No occluded fronts, dust fronts or sea-breeze fronts. No validation yet. Single 
 ## References
 Renard & Clarke (1965), Mon. Wea. Rev.; Hewson (1998), Meteorol. Appl.; Lagerquist et al. (2019), Mon. Wea. Rev. (CNN fronts vs WPC); Niebler et al. (2022); Biard & Kunkel (2019).
 Please check the exact citation details before formal use.
+
+## Draft mode (workflow)
+The daily run and review cases use *draft* thresholds (|∇θw| ≥ 1.8, dry θ ≥ 1.0 K/100 km, length ≥ 400 km): high recall, many expected false alarms, which the analyst removes or keeps in the editor. The strict set is stored as `fronts_strict`. `evaluate.py --field fronts|fronts_strict` scores either, so thresholds can later be tuned against the analyst's corrections.

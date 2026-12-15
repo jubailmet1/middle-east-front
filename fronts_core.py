@@ -118,6 +118,7 @@ class Analysis:
     troughs: pd.DataFrame
     params: dict
     surges: list = dataclasses.field(default_factory=list)
+    fronts_strict: object = None          # الجبهات بالعتبات المتحفظة (عند وضع المسودة)
     theta: object = None                 # θw عند مستوى الكشف (K) أو None
     note: str = ""
 
@@ -181,6 +182,18 @@ def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=Tru
                     surges=surges, theta=theta)
 
 
+DRAFT = dict(gmin=1.8, gtheta_min=1.0, min_len_km=400.0)   # عتبات حساسة: مسودة للمراجعة البشرية
+
+
+def analyse_draft(cycle=None, fhr=0, **kw):
+    """مسودة للمحلل: كشف حساس (يلتقط أكثر ويُخطئ أكثر) + الجبهات المتحفظة محفوظة للمقارنة."""
+    strict = analyse(cycle, fhr, regional=False, **kw)
+    an = analyse(strict.cycle, fhr, **{**DRAFT, **kw})
+    an.fronts_strict = strict.fronts
+    an.params["preset"] = "draft"
+    return an
+
+
 # ----------------------------------------------------------------------------- تصدير JSON
 def _r(arr, nd=2):
     return [[round(float(x), nd), round(float(y), nd)] for x, y in arr]
@@ -238,6 +251,7 @@ def to_case(an, interval=4):
         "centers": [{"type": r.feature, "p": int(r.strength), "lon": round(r.geometry.x, 2),
                      "lat": round(r.geometry.y, 2)} for _, r in an.centers.iterrows()],
         "fronts": front_rows(an.fronts),
+        "fronts_strict": front_rows(an.fronts_strict) if an.fronts_strict is not None else None,
         "troughs": front_rows(an.troughs),
         "surges": an.surges,
         "isobars": isobar_lines(an.lon, an.lat, an.p, interval),

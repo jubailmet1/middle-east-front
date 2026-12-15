@@ -94,6 +94,8 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--refs", default="refs", help="مجلد ملفات ref_*.json")
     ap.add_argument("--cases", default=os.path.join("docs", "review", "cases"))
+    ap.add_argument("--field", default="fronts", choices=["fronts", "fronts_strict"],
+                    help="أي كشف يُقيَّم: fronts (المسودة الحساسة) أو fronts_strict (المتحفظ)")
     ap.add_argument("--tol", type=float, default=250.0, help="هامش المطابقة (كم)")
     ap.add_argument("--out", help="يحفظ التقرير بصيغة Markdown")
     a = ap.parse_args()
@@ -109,12 +111,12 @@ def main():
             print("تخطي (لا توجد حالة آلية):", ref["case_id"])
             continue
         case = json.load(open(cpath, encoding="utf-8"))
-        s = score(ref["fronts"], case["fronts"], a.tol)
+        s = score(ref["fronts"], case[a.field] or [], a.tol)
         per_case.append(s)
         pod, sr, csi = metrics(s["ANY"])
         rows.append((ref["case_id"], ref.get("analyst", ""), len(ref["fronts"]),
-                     len(case["fronts"]), pod, sr, csi))
-        if ref.get("no_fronts") and case["fronts"]:
+                     len(case[a.field] or []), pod, sr, csi))
+        if ref.get("no_fronts") and case[a.field] or []:
             nofront_fa.append(ref["case_id"])
     if not per_case:
         raise SystemExit("لا توجد مراجع معتمدة (reviewed=true) في %s" % a.refs)

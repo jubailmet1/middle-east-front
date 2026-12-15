@@ -37,7 +37,7 @@ def main():
             if cyc > dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(hours=5):
                 continue
             try:
-                an = fc.analyse(cyc, a.fhr)
+                an = fc.analyse_draft(cyc, a.fhr)
             except Exception as e:                       # الدورة غير متاحة على NOMADS
                 print("skip", cyc, type(e).__name__, str(e)[:60])
                 continue

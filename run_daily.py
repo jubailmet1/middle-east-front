@@ -32,8 +32,8 @@ nav a{margin-inline-end:14px}select{font-size:15px;padding:4px}</style>
 <header><h1>تحليل آلي للجبهات والضغط – الشرق الأوسط</h1>
 <nav><a href="review/">محرر المراجعة</a><a href="https://github.com/jubailmet1/middle-east-front">المشروع</a></nav></header>
 <main>
-<div class="warn"><b>تجريبي وغير معتمد:</b> ناتج خوارزمية (TFP على GFS) لم يُقيَّم بعد مقابل تحليل بشري،
-ولا يصلح قراراً تشغيلياً. الأداة مساعدة للمحلل لا بديل عنه.</div>
+<div class="warn"><b>مسودة آلية حساسة بانتظار مراجعة المحلل:</b> قد تحوي جبهات كاذبة كثيرة عمداً كي لا تفوت جبهة حقيقية؛
+المحلل يحذف الكاذب ويُبقي الصحيح من <a href="review/">محرر المراجعة</a>. تجريبي ولم يُقيَّم بعد.</div>
 <p>الدورة: <b>%(cyc)s</b> · الصلاحية: <b>%(valid)s</b> · جبهات: %(nf)d · محاور: %(nt)d</p>
 <p>الفترة: <select id="s"></select></p>
 <img id="im" src="latest.png" alt="خريطة الجبهات الأحدث">
@@ -56,9 +56,9 @@ def run(cycle, fhrs, png_archive=True):
     index = json.load(open(idx_path))["items"] if os.path.exists(idx_path) else []
     for fhr in fhrs:
         if cycle is None:
-            an = fc.analyse(None, fhr)
+            an = fc.analyse_draft(None, fhr)
         else:
-            an = fc.analyse(cycle, fhr)
+            an = fc.analyse_draft(cycle, fhr)
         case = fc.to_case(an)
         d = os.path.join(DOCS, "archive", an.cycle.strftime("%Y"), an.cycle.strftime("%m"))
         os.makedirs(d, exist_ok=True)
@@ -66,7 +66,7 @@ def run(cycle, fhrs, png_archive=True):
             json.dump({k: v for k, v in case.items() if k != "isobars"}, f, separators=(",", ":"))
         png = "%s.png" % an.id
         out = os.path.join(DOCS, "archive", png)
-        pg.render(an, an.fronts, out, "auto fronts (TFP, 850 hPa)", dpi=90, countries=countries, res=res)
+        pg.render(an, an.fronts, out, "DRAFT sensitive fronts - pending analyst review", dpi=90, countries=countries, res=res)
         index = [i for i in index if i["id"] != an.id]
         index.append({"id": an.id, "valid": case["valid"], "png": png, "fhr": fhr,
                       "n_fronts": len(case["fronts"])})
@@ -82,7 +82,7 @@ def run(cycle, fhrs, png_archive=True):
     with open(idx_path, "w") as f:
         json.dump({"items": index}, f, ensure_ascii=False)
     an, case = last
-    pg.render(an, an.fronts, os.path.join(DOCS, "latest.png"), "auto fronts (TFP, 850 hPa)",
+    pg.render(an, an.fronts, os.path.join(DOCS, "latest.png"), "DRAFT sensitive fronts - pending analyst review",
               dpi=110, countries=countries, res=res)
     with open(os.path.join(DOCS, "latest.json"), "w") as f:
         json.dump({k: v for k, v in case.items() if k != "isobars"}, f, separators=(",", ":"))
