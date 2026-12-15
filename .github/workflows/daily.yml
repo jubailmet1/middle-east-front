@@ -22,7 +22,7 @@ jobs:
       - name: Tests
         run: python -m pytest -q tests
       - name: Run latest cycle
-        run: python run_daily.py --fhr 0
+        run: python run_daily.py --fhr 0 3 6
         env:
           FRONTS_CACHE: ${{ runner.temp }}/gfs
       - name: Commit results
