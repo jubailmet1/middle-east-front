@@ -75,6 +75,7 @@
     <button id="bReset">استعادة الآلي</button>
   </div>
   <div class="grp">
+    <label class="chk"><input type="checkbox" id="showT"> أظهر θw (850 هب) &#128309;&#128308;</label>
     <label class="chk"><input type="checkbox" id="noF"> لا جبهات في هذه الحالة</label>
     <button id="bSave" class="primary">حفظ وتنزيل</button>
     <button id="bBull">نشرة نصية</button>
@@ -151,6 +152,8 @@ function draw(){
   S.cur.isobars.forEach(o=>{ if(o.p%8===0 && o.c.length>12){const m=o.c[Math.floor(o.c.length/2)],q=W2S(m[0],m[1]);haloText(String(o.p),q[0],q[1],"10px sans-serif","#4b5563");}});
   ctx.strokeStyle="#6b7280";ctx.setLineDash([5,4]);ctx.lineWidth=1;ctx.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.setLineDash([]);
   // مراكز
+  if(document.getElementById("showT")&&document.getElementById("showT").checked){(S.cur.theta||[]).forEach(o=>{ctx.save();const w=Math.max(-10,Math.min(26,o.v));const f=(w+10)/36;ctx.strokeStyle="hsl("+Math.round(240-240*f)+",75%,45%)";ctx.lineWidth=(o.v%4===0)?1.6:.8;ctx.globalAlpha=.8;path(o.c.map(p=>W2S(p[0],p[1])));ctx.stroke();ctx.restore();});
+    (S.cur.theta||[]).forEach(o=>{ if(o.v%4===0&&o.c.length>12){const m=o.c[Math.floor(o.c.length/2)],q=W2S(m[0],m[1]);haloText(o.v+"°",q[0],q[1],"bold 10px sans-serif","#7a1f1f");}});}
   S.cur.centers.forEach(c=>{const q=W2S(c.lon,c.lat),col=c.type==="HIGH"?"#1f4fd8":"#d62728";
     haloText(c.type==="HIGH"?"H":"L",q[0],q[1],"bold 24px sans-serif",col);haloText(String(c.p),q[0],q[1]+18,"bold 11px sans-serif",col);});
   // محاور آلية
@@ -291,6 +294,8 @@ $("bBull").onclick=()=>{const v=new Date(S.cur.valid),p=n=>String(n).padStart(2,
   download("ref_"+S.cur.id+".txt",L.join("\n")+"\n","text/plain");};
 $("helpBtn").onclick=()=>{const h=$("help");h.style.display=h.style.display==="block"?"none":"block";};
 init();
+document.getElementById("showT").addEventListener("change",()=>{try{localStorage.setItem("showT",document.getElementById("showT").checked?"1":"")}catch(e){};draw();});
+try{document.getElementById("showT").checked=!!localStorage.getItem("showT")}catch(e){}
 </script>
 </body>
 </html>

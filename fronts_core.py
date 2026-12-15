@@ -118,6 +118,7 @@ class Analysis:
     troughs: pd.DataFrame
     params: dict
     surges: list = dataclasses.field(default_factory=list)
+    theta: object = None                 # θw عند مستوى الكشف (K) أو None
     note: str = ""
 
     @property
@@ -160,6 +161,14 @@ def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=Tru
                 return x if x.ndim == 2 else x[int(np.argmin(abs(lv - level)))]
             fronts = fa.detect_fronts(lon, lat, lvl(dsi.t), lvl(dsi.r), lvl(dsi.u), lvl(dsi.v),
                                       dso.sp.values / 100.0, level=float(level), **kw)
+    theta = None
+    try:                                   # حقل θw للعرض المرجعي في المحرر
+        lv_ = np.atleast_1d(dsi.isobaricInhPa.values)
+        k_ = int(np.argmin(abs(lv_ - level)))
+        g = lambda x: (x.values if x.values.ndim == 2 else x.values[k_])
+        theta = fa.theta_w(g(dsi.t), g(dsi.r), float(level))
+    except Exception:
+        theta = None
     troughs, surges = pd.DataFrame([], columns=EMPTY), []
     if detect and regional:
         troughs = rg.detect_troughs(lon, lat, p, dso.orog.values, valid_time=valid)
@@ -169,7 +178,7 @@ def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=Tru
         except Exception:
             surges = []
     return Analysis("GFS", cycle, fhr, valid, lon, lat, p, centers, fronts, troughs, params,
-                    surges=surges)
+                    surges=surges, theta=theta)
 
 
 # ----------------------------------------------------------------------------- تصدير JSON
@@ -197,6 +206,24 @@ def isobar_lines(lon, lat, p, interval=4, sigma_deg=0.5, pad=2.0, simplify=0.03)
     return out
 
 
+def theta_lines(lon, lat, th, interval=2.0, sigma_deg=0.5, pad=2.0, simplify=0.05):
+    """خطوط θw (°م) كل interval درجة، مصقولة، لتُعرض مرجعاً حرارياً في المحرر."""
+    step = float(abs(lon[1] - lon[0]))
+    t = gaussian_filter(th - 273.15, sigma=sigma_deg / step)
+    gen = contourpy.contour_generator(lon, lat, t)
+    bx = box(EXTENT[0] - pad, EXTENT[2] - pad, EXTENT[1] + pad, EXTENT[3] + pad)
+    out = []
+    for lev in np.arange(np.floor(t.min() / interval) * interval, t.max() + interval, interval):
+        for line in gen.lines(float(lev)):
+            if len(line) < 2:
+                continue
+            g = LineString(line).intersection(bx)
+            for part in (list(g.geoms) if isinstance(g, MultiLineString) else [g]):
+                if part.geom_type == "LineString" and len(part.coords) >= 2:
+                    out.append({"v": int(lev), "c": _r(part.simplify(simplify).coords)})
+    return out
+
+
 def to_case(an, interval=4):
     """حالة JSON للمراجعة والتقييم والأرشفة (مخطط case_v1)."""
     def front_rows(df):
@@ -214,4 +241,6 @@ def to_case(an, interval=4):
         "troughs": front_rows(an.troughs),
         "surges": an.surges,
         "isobars": isobar_lines(an.lon, an.lat, an.p, interval),
+        "theta": theta_lines(an.lon, an.lat, an.theta) if an.theta is not None else [],
+        "theta_level": an.params.get("level"),
     }
