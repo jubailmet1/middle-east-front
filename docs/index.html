@@ -12,14 +12,19 @@ nav a{margin-inline-end:14px}select{font-size:15px;padding:4px}</style>
 <main>
 <div class="warn"><b>مسودة آلية حساسة بانتظار مراجعة المحلل:</b> قد تحوي جبهات كاذبة كثيرة عمداً كي لا تفوت جبهة حقيقية؛
 المحلل يحذف الكاذب ويُبقي الصحيح من <a href="review/">محرر المراجعة</a>. تجريبي ولم يُقيَّم بعد.</div>
-<p>النوع: <b>تنبؤ +6h</b> · الدورة: <b>2026-12-15 12Z</b> · الصلاحية: <b>2026-12-15T18:00Z</b> (21:00 بتوقيت الرياض) · جبهات: 2 · محاور: 3</p>
-<p>الفترة: <select id="s"></select></p>
-<img id="im" src="latest.png" alt="خريطة الجبهات الأحدث">
-<p><small>المصدر: NOAA/NCEP GFS عبر NOMADS. الرخصة MIT.</small></p>
+<p id="meta">…</p>
+<p><input type="range" id="sl" min="0" max="0" value="0" style="width:100%"></p>
+<p id="lab" style="font-size:15px"></p>
+<img id="im" src="latest.png" alt="خريطة الجبهات">
+<p><small>المصدر: NOAA/NCEP GFS عبر NOMADS. الرخصة MIT. الأوقات المحلية بتوقيت الرياض.</small></p>
 </main>
 <script>
-fetch("archive/index.json").then(r=>r.json()).then(a=>{const s=document.getElementById("s");
-s.innerHTML=["latest.png"].map(()=>'<option value="latest.png">الأحدث</option>').join("")+
-a.slice(0,60).map(x=>'<option value="archive/'+x.png+'">'+x.valid+'</option>').join("");
-s.onchange=()=>document.getElementById("im").src=s.value}).catch(()=>{});
+fetch("latest_index.json").then(r=>r.json()).then(d=>{
+ const sl=document.getElementById("sl"),im=document.getElementById("im"),lab=document.getElementById("lab");
+ sl.max=d.steps.length-1; let k=Math.max(0,d.steps.findIndex(s=>s.fhr===d.default)); sl.value=k;
+ function show(){const s=d.steps[sl.value];im.src=s.png;
+  lab.innerHTML=(s.fhr===0?"<b>تحليل</b>":"<b>تنبؤ +"+s.fhr+" ساعة</b>")+" · صلاحية "+s.valid+" ("+s.local+" الرياض) · جبهات: "+s.nf+" · محاور: "+s.nt;
+  document.getElementById("meta").innerHTML="الدورة: <b>"+d.cycle+"</b> · حرّك الشريط لرؤية تقدم الجبهات";}
+ sl.oninput=show; show();
+}).catch(()=>{document.getElementById("meta").textContent="لا بيانات بعد"});
 </script></html>

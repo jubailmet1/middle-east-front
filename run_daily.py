@@ -26,7 +26,7 @@ PAGE = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
 <style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1f2937}
 header{padding:14px 18px;background:#fff;border-bottom:1px solid #d9dde3}
 h1{font-size:19px;margin:0 0 4px}main{padding:12px;max-width:1100px;margin:auto}
-img{width:100%%;border:1px solid #cbd0d8;background:#fff}
+img{width:100%;border:1px solid #cbd0d8;background:#fff}
 .warn{background:#fff4d6;border:1px solid #e9c46a;padding:10px 12px;margin:10px 0;border-radius:6px;font-size:14px}
 nav a{margin-inline-end:14px}select{font-size:15px;padding:4px}</style>
 <header><h1>تحليل آلي للجبهات والضغط – الشرق الأوسط</h1>
@@ -34,16 +34,21 @@ nav a{margin-inline-end:14px}select{font-size:15px;padding:4px}</style>
 <main>
 <div class="warn"><b>مسودة آلية حساسة بانتظار مراجعة المحلل:</b> قد تحوي جبهات كاذبة كثيرة عمداً كي لا تفوت جبهة حقيقية؛
 المحلل يحذف الكاذب ويُبقي الصحيح من <a href="review/">محرر المراجعة</a>. تجريبي ولم يُقيَّم بعد.</div>
-<p>النوع: <b>%(kind)s</b> · الدورة: <b>%(cyc)s</b> · الصلاحية: <b>%(valid)s</b> (%(local)s بتوقيت الرياض) · جبهات: %(nf)d · محاور: %(nt)d</p>
-<p>الفترة: <select id="s"></select></p>
-<img id="im" src="latest.png" alt="خريطة الجبهات الأحدث">
-<p><small>المصدر: NOAA/NCEP GFS عبر NOMADS. الرخصة MIT.</small></p>
+<p id="meta">…</p>
+<p><input type="range" id="sl" min="0" max="0" value="0" style="width:100%"></p>
+<p id="lab" style="font-size:15px"></p>
+<img id="im" src="latest.png" alt="خريطة الجبهات">
+<p><small>المصدر: NOAA/NCEP GFS عبر NOMADS. الرخصة MIT. الأوقات المحلية بتوقيت الرياض.</small></p>
 </main>
 <script>
-fetch("archive/index.json").then(r=>r.json()).then(a=>{const s=document.getElementById("s");
-s.innerHTML=["latest.png"].map(()=>'<option value="latest.png">الأحدث</option>').join("")+
-a.slice(0,60).map(x=>'<option value="archive/'+x.png+'">'+x.valid+'</option>').join("");
-s.onchange=()=>document.getElementById("im").src=s.value}).catch(()=>{});
+fetch("latest_index.json").then(r=>r.json()).then(d=>{
+ const sl=document.getElementById("sl"),im=document.getElementById("im"),lab=document.getElementById("lab");
+ sl.max=d.steps.length-1; let k=Math.max(0,d.steps.findIndex(s=>s.fhr===d.default)); sl.value=k;
+ function show(){const s=d.steps[sl.value];im.src=s.png;
+  lab.innerHTML=(s.fhr===0?"<b>تحليل</b>":"<b>تنبؤ +"+s.fhr+" ساعة</b>")+" · صلاحية "+s.valid+" ("+s.local+" الرياض) · جبهات: "+s.nf+" · محاور: "+s.nt;
+  document.getElementById("meta").innerHTML="الدورة: <b>"+d.cycle+"</b> · حرّك الشريط لرؤية تقدم الجبهات";}
+ sl.oninput=show; show();
+}).catch(()=>{document.getElementById("meta").textContent="لا بيانات بعد"});
 </script></html>
 """
 
@@ -52,13 +57,12 @@ def run(cycle, fhrs, png_archive=True):
     os.makedirs(os.path.join(DOCS, "archive"), exist_ok=True)
     countries, res = pm.load_countries()
     allr = []
+    if cycle is None:
+        cycle, _ = fc.get_field(fc.latest_cycle(), fhrs[0], (850,))
     idx_path = os.path.join(DOCS, "archive", "index.json")
     index = json.load(open(idx_path))["items"] if os.path.exists(idx_path) else []
     for fhr in fhrs:
-        if cycle is None:
-            an = fc.analyse_draft(None, fhr)
-        else:
-            an = fc.analyse_draft(cycle, fhr)
+        an = fc.analyse_draft(cycle, fhr)
         case = fc.to_case(an)
         d = os.path.join(DOCS, "archive", an.cycle.strftime("%Y"), an.cycle.strftime("%m"))
         os.makedirs(d, exist_ok=True)
@@ -81,34 +85,47 @@ def run(cycle, fhrs, png_archive=True):
     with open(idx_path, "w") as f:
         json.dump({"items": index}, f, ensure_ascii=False)
     import datetime as _dt
+    import glob
+    for old in glob.glob(os.path.join(DOCS, "latest_f*.png")):
+        os.remove(old)
+    steps = []
+    for a_, c_ in sorted(allr, key=lambda x: x[0].fhr):
+        name = "latest_f%03d.png" % a_.fhr
+        pg.render(a_, a_.fronts, os.path.join(DOCS, name), "DRAFT sensitive fronts - pending analyst review",
+                  dpi=100, countries=countries, res=res)
+        steps.append({"fhr": a_.fhr, "valid": c_["valid"], "png": name, "nf": len(a_.fronts),
+                      "nt": len(a_.troughs),
+                      "local": (a_.valid + _dt.timedelta(hours=3)).strftime("%d/%m %H:%M")})
     now = _dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None)
-    # الخريطة الرئيسية: أقرب وقت صلاحية إلى الآن (تحليل أو تنبؤ قصير من أحدث دورة)
     an, case = min(allr, key=lambda x: abs((x[0].valid - now).total_seconds()))
-    pg.render(an, an.fronts, os.path.join(DOCS, "latest.png"), "DRAFT sensitive fronts - pending analyst review",
-              dpi=110, countries=countries, res=res)
+    with open(os.path.join(DOCS, "latest_index.json"), "w") as f:
+        json.dump({"cycle": an.cycle.strftime("%Y-%m-%d %HZ"), "default": an.fhr,
+                   "steps": steps}, f, ensure_ascii=False)
+    import shutil
+    shutil.copy(os.path.join(DOCS, "latest_f%03d.png" % an.fhr), os.path.join(DOCS, "latest.png"))
     with open(os.path.join(DOCS, "latest.json"), "w") as f:
         json.dump({k: v for k, v in case.items() if k != "isobars"}, f, separators=(",", ":"))
     with open(os.path.join(DOCS, "index.html"), "w", encoding="utf-8") as f:
-        f.write(PAGE % dict(kind=("تحليل" if an.fhr == 0 else "تنبؤ +%dh" % an.fhr),
-                            local=(an.valid + _dt.timedelta(hours=3)).strftime("%H:%M"), cyc=an.cycle.strftime("%Y-%m-%d %HZ"), valid=case["valid"],
-                            nf=len(an.fronts), nt=len(an.troughs)))
+        f.write(PAGE)
     print("done", an.id, "fronts", len(an.fronts), "troughs", len(an.troughs))
     # حالة جديدة لمحرر المراجعة (يظل آخر 60 حالة)
     cd = os.path.join(DOCS, "review", "cases")
     os.makedirs(cd, exist_ok=True)
-    with open(os.path.join(cd, case["id"] + ".json"), "w") as f:
-        json.dump(case, f, separators=(",", ":"))
+    for _an, _case in allr:
+        with open(os.path.join(cd, _case["id"] + ".json"), "w") as f:
+            json.dump(_case, f, separators=(",", ":"))
     ip = os.path.join(cd, "index.json")
     items = {c["id"]: c for c in json.load(open(ip))["cases"]} if os.path.exists(ip) else {}
-    items[case["id"]] = {"id": case["id"], "valid": case["valid"], "n_fronts": len(case["fronts"]),
-                         "label": "%s  (%d جبهة آلية)" % (case["valid"], len(case["fronts"]))}
+    for _an, _c in allr:
+        items[_c["id"]] = {"id": _c["id"], "valid": _c["valid"], "n_fronts": len(_c["fronts"]),
+                           "label": "%s  %s  (%d جبهة آلية)" % (_c["valid"], "تحليل" if _c["fhr"] == 0 else "+%dh" % _c["fhr"], len(_c["fronts"]))}
     keep = sorted(items.values(), key=lambda c: c["valid"], reverse=True)
-    for c in keep[60:]:
+    for c in keep[120:]:
         p = os.path.join(cd, c["id"] + ".json")
         if os.path.exists(p):
             os.remove(p)
     with open(ip, "w") as f:
-        json.dump({"cases": keep[:60]}, f, ensure_ascii=False, indent=1)
+        json.dump({"cases": keep[:120]}, f, ensure_ascii=False, indent=1)
 
 
 def main():
