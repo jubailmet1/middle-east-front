@@ -1,0 +1,25 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>جبهات الشرق الأوسط (تجريبي)</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1f2937}
+header{padding:14px 18px;background:#fff;border-bottom:1px solid #d9dde3}
+h1{font-size:19px;margin:0 0 4px}main{padding:12px;max-width:1100px;margin:auto}
+img{width:100%;border:1px solid #cbd0d8;background:#fff}
+.warn{background:#fff4d6;border:1px solid #e9c46a;padding:10px 12px;margin:10px 0;border-radius:6px;font-size:14px}
+nav a{margin-inline-end:14px}select{font-size:15px;padding:4px}</style>
+<header><h1>تحليل آلي للجبهات والضغط – الشرق الأوسط</h1>
+<nav><a href="review/">محرر المراجعة</a><a href="https://github.com/jubailmet1/middle-east-front">المشروع</a></nav></header>
+<main>
+<div class="warn"><b>تجريبي وغير معتمد:</b> ناتج خوارزمية (TFP على GFS) لم يُقيَّم بعد مقابل تحليل بشري،
+ولا يصلح قراراً تشغيلياً. الأداة مساعدة للمحلل لا بديل عنه.</div>
+<p>الدورة: <b>2026-12-15 00Z</b> · الصلاحية: <b>2026-12-15T00:00Z</b> · جبهات: 0 · محاور: 6</p>
+<p>الفترة: <select id="s"></select></p>
+<img id="im" src="latest.png" alt="خريطة الجبهات الأحدث">
+<p><small>المصدر: NOAA/NCEP GFS عبر NOMADS. الرخصة MIT.</small></p>
+</main>
+<script>
+fetch("archive/index.json").then(r=>r.json()).then(a=>{const s=document.getElementById("s");
+s.innerHTML=["latest.png"].map(()=>'<option value="latest.png">الأحدث</option>').join("")+
+a.slice(0,60).map(x=>'<option value="archive/'+x.png+'">'+x.valid+'</option>').join("");
+s.onchange=()=>document.getElementById("im").src=s.value}).catch(()=>{});
+</script></html>

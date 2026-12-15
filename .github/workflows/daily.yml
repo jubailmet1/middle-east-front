@@ -1,0 +1,33 @@
+name: update-analysis
+on:
+  schedule:
+    - cron: "40 4,10,16,22 * * *"     # بعد نشر دورات GFS 00/06/12/18Z بنحو 4.5 ساعة
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: update-analysis
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install system libs
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgeos-dev libproj-dev
+      - run: pip install -r requirements.txt pytest
+      - name: Tests
+        run: python -m pytest -q tests
+      - name: Run latest cycle
+        run: python run_daily.py --fhr 0
+        env:
+          FRONTS_CACHE: ${{ runner.temp }}/gfs
+      - name: Commit results
+        run: |
+          git config user.name "fronts-bot"
+          git config user.email "fronts-bot@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || (git commit -m "auto: latest analysis" && git push)
