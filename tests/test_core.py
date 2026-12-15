@@ -1,0 +1,103 @@
+"""اختبارات أساسية: python -m pytest -q   أو   python tests/test_core.py"""
+import math
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import evaluate as ev                      # noqa: E402
+import fronts_auto as fa                   # noqa: E402
+import plot_me_fronts as pm                # noqa: E402
+
+
+# ------------------------------------------------------------------ محلّل النشرة
+def test_decode_coords_east_west_and_precision():
+    assert pm.decode_coords("3500325E") == (32.5, 35.0)
+    assert pm.decode_coords("4731193") == (-119.3, 47.3)            # صيغة WPC الأصلية (غرب)
+    lon, lat = pm.decode_coords("351204512E")                       # 9 أرقام = مئات الدرجة
+    assert abs(lon - 45.12) < 1e-9 and abs(lat - 35.12) < 1e-9
+
+
+def test_bulletin_roundtrip(tmp_path):
+    import pandas as pd
+    from shapely.geometry import LineString, Point
+    cen = pd.DataFrame([(None, "HIGH", 1030, Point(47.0, 19.25))],
+                       columns=["valid", "feature", "strength", "geometry"])
+    fr = pd.DataFrame([(None, "COLD", np.nan, LineString([(40.0, 40.0), (41.5, 38.25), (43.0, 36.5)]))],
+                      columns=["valid", "feature", "strength", "geometry"])
+    import datetime as dt
+    p = tmp_path / "b.txt"
+    fa.to_bulletin(cen, fr, dt.datetime(2026, 12, 15, 18), str(p))
+    df = pm.parse_bulletin(str(p))
+    assert set(df.feature) == {"HIGH", "COLD"}
+    line = df[df.feature == "COLD"].geometry.iloc[0]
+    assert np.allclose(list(line.coords), [(40.0, 40.0), (41.5, 38.25), (43.0, 36.5)])
+    hi = df[df.feature == "HIGH"].iloc[0]
+    assert hi.strength == 1030 and abs(hi.geometry.x - 47.0) < 1e-9
+
+
+# ------------------------------------------------------------------ التقييم
+def _front(t, pts):
+    return {"type": t, "coords": pts}
+
+
+def test_evaluate_perfect_and_shifted():
+    ref = [_front("COLD", [[40, 20], [40, 40]])]
+    s = ev.score(ref, ref, 250)
+    assert ev.metrics(s["COLD"]) == (1.0, 1.0, 1.0)
+    near = [_front("COLD", [[40, 21], [40, 41]])]                   # ~111 كم شمالاً
+    pod, sr, csi = ev.metrics(ev.score(ref, near, 250)["ANY"])
+    assert pod > 0.9 and sr > 0.9
+    far = [_front("COLD", [[45, 20], [45, 40]])]                    # ~470 كم شرقاً
+    pod, sr, csi = ev.metrics(ev.score(ref, far, 250)["ANY"])
+    assert pod == 0.0 and sr == 0.0 and csi == 0.0
+
+
+def test_evaluate_type_mismatch_and_no_front():
+    ref = [_front("COLD", [[40, 20], [40, 40]])]
+    pred = [_front("WARM", [[40, 20], [40, 40]])]
+    s = ev.score(ref, pred, 250)
+    assert ev.metrics(s["ANY"])[0] == 1.0                           # الموقع صحيح
+    assert ev.metrics(s["COLD"])[0] == 0.0                          # النوع خطأ
+    s = ev.score([], pred, 250)                                     # مرجع بلا جبهات
+    assert ev.metrics(s["ANY"])[1] == 0.0                           # إنذار كاذب كامل
+
+
+# ------------------------------------------------------------------ كشف الجبهات على مجال مثالي
+def _ideal(u_fn):
+    lon = np.arange(20, 70.01, 0.25)
+    lat = np.arange(0, 55.01, 0.25)
+    LL, LA = np.meshgrid(lon, lat)
+    tau = 285.0 + 6.0 * np.tanh((LL - 45.0) / 1.2)                  # أدفأ شرقاً، تدرج ~5 K/°
+    u = u_fn(LA)
+    v = np.zeros_like(u)
+    valid = np.ones_like(tau, dtype=bool)
+    return fa.detect_from_fields(lon, lat, tau, tau.copy(), u, v, valid)
+
+
+def test_ideal_cold_front_detected_and_oriented():
+    df = _ideal(lambda la: np.full_like(la, 8.0))                   # ريح نحو الهواء الدافئ
+    assert len(df) == 1 and df.feature.iloc[0] == "COLD"
+    xs = np.array(df.geometry.iloc[0].coords)
+    assert abs(xs[:, 0].mean() - 45.0) < 0.6                        # الموقع عند خط التدرج الأقصى
+    assert xs[0, 1] > xs[-1, 1]            # الحركة شرقاً ⇒ الرمز يسار الاتجاه ⇒ الاتجاه من الشمال للجنوب
+
+
+def test_ideal_warm_and_stationary():
+    assert _ideal(lambda la: np.full_like(la, -8.0)).feature.tolist() == ["WARM"]
+    assert _ideal(lambda la: np.zeros_like(la)).feature.tolist() == ["STNRY"]
+
+
+def test_type_changes_along_the_line():
+    df = _ideal(lambda la: np.where(la > 33.0, 8.0, -8.0))          # باردة شمالاً ودافئة جنوباً
+    assert set(df.feature) == {"COLD", "WARM"}
+
+
+if __name__ == "__main__":
+    import tempfile
+    import pathlib
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn(pathlib.Path(tempfile.mkdtemp())) if "tmp_path" in fn.__code__.co_varnames[:1] else fn()
+            print("ok", name)

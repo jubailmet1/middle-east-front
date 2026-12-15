@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>محرر مراجعة الجبهات — الشرق الأوسط</title>
+<style>
+  :root{--bg:#f4f5f7;--ink:#1f2937;--mut:#6b7280;--cold:#1f4fd8;--warm:#d62728;--occ:#7b2d8e;--trof:#e08a00}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink);overscroll-behavior:none}
+  body{display:flex;flex-direction:column}
+  #top{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;background:#fff;border-bottom:1px solid #d9dce1;align-items:center}
+  #top select,#top input[type=text]{font:inherit;padding:6px;border:1px solid #c5cad3;border-radius:6px;min-width:0}
+  #top select{flex:1 1 180px}
+  #top input[type=text]{flex:1 1 90px;max-width:140px}
+  #status{font-size:12px;color:var(--mut);flex:1 1 100%}
+  #wrap{position:relative;flex:1;min-height:0}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;background:#f7f6f1;direction:ltr}
+  #tools{background:#fff;border-top:1px solid #d9dce1;padding:6px;display:flex;flex-wrap:wrap;gap:6px}
+  #tools .grp{display:flex;gap:4px;flex-wrap:wrap;padding-inline-end:8px;border-inline-end:1px solid #e3e6ea}
+  #tools .grp:last-child{border:0}
+  button{font:inherit;font-size:13px;min-height:38px;padding:4px 10px;border:1px solid #c5cad3;border-radius:8px;background:#fff;color:var(--ink)}
+  button.on{background:#1f2937;color:#fff;border-color:#1f2937}
+  button.t-COLD{border-color:var(--cold);color:var(--cold)} button.t-COLD.on{background:var(--cold);color:#fff}
+  button.t-WARM{border-color:var(--warm);color:var(--warm)} button.t-WARM.on{background:var(--warm);color:#fff}
+  button.t-OCFNT{border-color:var(--occ);color:var(--occ)} button.t-OCFNT.on{background:var(--occ);color:#fff}
+  button.t-STNRY{border-color:#777;color:#444} button.t-STNRY.on{background:#555;color:#fff}
+  button.t-TROF{border-color:var(--trof);color:var(--trof)} button.t-TROF.on{background:var(--trof);color:#fff}
+  button.primary{background:#0f766e;color:#fff;border-color:#0f766e}
+  button.danger{color:#b91c1c;border-color:#e0a0a0}
+  label.chk{display:flex;align-items:center;gap:4px;font-size:13px;padding:0 4px}
+  #help{position:absolute;inset:auto 8px 8px auto;background:rgba(255,255,255,.95);border:1px solid #c5cad3;border-radius:10px;padding:8px 10px;font-size:12px;max-width:min(340px,88vw);line-height:1.6;display:none;z-index:5}
+  #helpBtn{position:absolute;top:8px;inset-inline-start:8px;z-index:6;min-height:32px;padding:2px 10px}
+</style>
+</head>
+<body>
+<div id="top">
+  <select id="caseSel" aria-label="الحالة"></select>
+  <input id="analyst" type="text" placeholder="اسم المحلل" aria-label="اسم المحلل">
+  <div id="status">جارٍ التحميل…</div>
+</div>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <button id="helpBtn">؟ مساعدة</button>
+  <div id="help">
+    <b>طريقة العمل</b><br>
+    ١. اختر الحالة. الخطوط الزرقاء/الحمراء هي <b>اقتراح آلي</b> قد يخطئ.<br>
+    ٢. «تحريك»: المس جبهة لتحديدها، اسحب نقاطها، أو اسحب النقطة الصغيرة بين نقطتين لإضافة نقطة. المسّ نقطة ثم «حذف النقطة».<br>
+    ٣. «رسم»: المس الخريطة لوضع النقاط ثم «إنهاء».<br>
+    ٤. رمز الجبهة يقع على <b>جهة حركتها</b>؛ استعمل «اعكس» لتبديل الجهة.<br>
+    ٥. إن لم ترَ جبهات في الحالة فاحذف الاقتراحات وفعّل «لا جبهات» ثم احفظ — هذا مهم لقياس الإنذارات الكاذبة.<br>
+    ٦. «حفظ وتنزيل» يحفظ في المتصفح وينزّل ملف المرجع <code>ref_*.json</code>. ضع الملفات في مجلد <code>refs/</code> بالمستودع.<br>
+    تكبير: قرصة بإصبعين أو العجلة.
+  </div>
+</div>
+<div id="tools">
+  <div class="grp">
+    <button id="mMove" class="on">تحريك</button>
+    <button id="mDraw">رسم</button>
+    <button id="bFinish" style="display:none">إنهاء</button>
+    <button id="bCancel" style="display:none">إلغاء</button>
+  </div>
+  <div class="grp" id="types">
+    <button class="t-COLD on" data-t="COLD">باردة</button>
+    <button class="t-WARM" data-t="WARM">دافئة</button>
+    <button class="t-OCFNT" data-t="OCFNT">مغلقة</button>
+    <button class="t-STNRY" data-t="STNRY">ثابتة</button>
+    <button class="t-TROF" data-t="TROF">محور</button>
+  </div>
+  <div class="grp">
+    <button id="bFlip">اعكس الجهة</button>
+    <button id="bDelV" class="danger">حذف النقطة</button>
+    <button id="bDelF" class="danger">حذف الجبهة</button>
+    <button id="bUndo">تراجع</button>
+    <button id="bReset">استعادة الآلي</button>
+  </div>
+  <div class="grp">
+    <label class="chk"><input type="checkbox" id="noF"> لا جبهات في هذه الحالة</label>
+    <button id="bSave" class="primary">حفظ وتنزيل</button>
+    <button id="bBull">نشرة نصية</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const K = Math.cos(30*Math.PI/180);            // تقريب قياس خط الطول
+const COL = {COLD:"#1f4fd8", WARM:"#d62728", OCFNT:"#7b2d8e", STNRY:"#d62728", TROF:"#e08a00"};
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+
+const S = {base:null, cases:[], cur:null, fronts:[], sel:-1, selV:-1, mode:"move",
+           type:"COLD", drawing:null, undo:[], view:{s:10,ox:0,oy:0}, reviewed:false, noF:false};
+window.__ed = S;                                 // للاختبار الآلي
+
+// ---------- إحداثيات
+const W2S = (lon,lat) => [lon*K*S.view.s+S.view.ox, -lat*S.view.s+S.view.oy];
+const S2L = (x,y) => [(x-S.view.ox)/(S.view.s*K), -(y-S.view.oy)/S.view.s];
+function fit(){
+  const r = cv.getBoundingClientRect(); const ext = (S.cur && S.cur.extent) || [20,70,8,46];
+  const w=(ext[1]-ext[0])*K, h=ext[3]-ext[2];
+  const s=Math.min(r.width/w, r.height/h)*0.96;
+  S.view.s=s; S.view.ox=r.width/2-((ext[0]+ext[1])/2)*K*s; S.view.oy=r.height/2+((ext[2]+ext[3])/2)*s;
+}
+function resize(){
+  const r=cv.getBoundingClientRect(), d=window.devicePixelRatio||1;
+  cv.width=Math.round(r.width*d); cv.height=Math.round(r.height*d); ctx.setTransform(d,0,0,d,0,0);
+  draw();
+}
+new ResizeObserver(()=>{const first=!S._fitted; resize(); if(first&&S.cur){fit();S._fitted=true;draw();}}).observe(cv);
+
+// ---------- الرسم
+function path(pts){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));}
+function haloText(t,x,y,font,color){
+  ctx.font=font;ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.lineWidth=3;ctx.strokeStyle="rgba(255,255,255,.9)";ctx.strokeText(t,x,y);ctx.fillStyle=color;ctx.fillText(t,x,y);
+}
+function drawFrontLine(pts,type,lw,alpha){
+  ctx.save();ctx.globalAlpha=alpha||1;ctx.lineJoin="round";ctx.lineCap="round";
+  ctx.strokeStyle=COL[type];ctx.lineWidth=lw;
+  if(type==="TROF"){ctx.setLineDash([9,6]);path(pts);ctx.stroke();ctx.restore();return;}
+  path(pts);ctx.stroke();
+  const sp=19, sz=7.5; let acc=sp/2, k=0;
+  for(let i=1;i<pts.length;i++){
+    const [x0,y0]=pts[i-1],[x1,y1]=pts[i]; const dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy); if(L<1e-6)continue;
+    const tx=dx/L,ty=dy/L, nx=ty, ny=-tx;                   // يسار الاتجاه (شمال-أعلى)
+    let d=acc; 
+    while(d<=L){
+      const px=x0+tx*d,py=y0+ty*d;
+      let kind=type==="COLD"?"tri":type==="WARM"?"semi":(k%2?"semi":"tri"), side=1, col=COL[type];
+      if(type==="STNRY"){kind=(k%2)?"semi":"tri"; side=(k%2)?-1:1; col=(k%2)?"#d62728":"#1f4fd8";}
+      if(type==="OCFNT"){col="#7b2d8e";}
+      const sx=nx*side, sy=ny*side;
+      ctx.fillStyle=col;ctx.beginPath();
+      if(kind==="tri"){ctx.moveTo(px-tx*sz/2,py-ty*sz/2);ctx.lineTo(px+tx*sz/2,py+ty*sz/2);ctx.lineTo(px+sx*sz*1.05,py+sy*sz*1.05);ctx.closePath();}
+      else{const a=Math.atan2(sy,sx);ctx.arc(px,py,sz/2,a-Math.PI/2,a+Math.PI/2);ctx.closePath();}
+      ctx.fill(); k++; d+=sp;
+    }
+    acc=d-L;
+  }
+  ctx.restore();
+}
+function draw(){
+  const r=cv.getBoundingClientRect(); ctx.clearRect(0,0,r.width,r.height);
+  if(!S.cur){return;}
+  const ext=S.cur.extent; const a=W2S(ext[0],ext[3]), b=W2S(ext[1],ext[2]);
+  ctx.fillStyle="#fff";ctx.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);
+  if(S.base){ctx.strokeStyle="#9aa3ad";ctx.lineWidth=.8;S.base.lines.forEach(l=>{path(l.map(p=>W2S(p[0],p[1])));ctx.stroke();});}
+  // خطوط الضغط
+  ctx.strokeStyle="rgba(75,85,99,.65)";
+  S.cur.isobars.forEach(o=>{ctx.lineWidth=(o.p%20===0)?1.3:.7;path(o.c.map(p=>W2S(p[0],p[1])));ctx.stroke();});
+  S.cur.isobars.forEach(o=>{ if(o.p%8===0 && o.c.length>12){const m=o.c[Math.floor(o.c.length/2)],q=W2S(m[0],m[1]);haloText(String(o.p),q[0],q[1],"10px sans-serif","#4b5563");}});
+  ctx.strokeStyle="#6b7280";ctx.setLineDash([5,4]);ctx.lineWidth=1;ctx.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.setLineDash([]);
+  // مراكز
+  S.cur.centers.forEach(c=>{const q=W2S(c.lon,c.lat),col=c.type==="HIGH"?"#1f4fd8":"#d62728";
+    haloText(c.type==="HIGH"?"H":"L",q[0],q[1],"bold 24px sans-serif",col);haloText(String(c.p),q[0],q[1]+18,"bold 11px sans-serif",col);});
+  // محاور آلية
+  (S.cur.troughs||[]).forEach(t=>drawFrontLine(t.coords.map(p=>W2S(p[0],p[1])),"TROF",1.6,.55));
+  // جبهات
+  S.fronts.forEach((f,i)=>{const pts=f.coords.map(p=>W2S(p[0],p[1]));
+    if(i===S.sel){ctx.save();ctx.strokeStyle="rgba(250,204,21,.55)";ctx.lineWidth=11;ctx.lineCap="round";path(pts);ctx.stroke();ctx.restore();}
+    drawFrontLine(pts,f.type,i===S.sel?3.2:2.4,f.src==="auto"?.95:1);});
+  // مقابض الجبهة المحددة
+  if(S.sel>=0&&S.fronts[S.sel]){const f=S.fronts[S.sel],pts=f.coords.map(p=>W2S(p[0],p[1]));
+    for(let i=0;i<pts.length-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2];
+      ctx.beginPath();ctx.arc(m[0],m[1],4,0,7);ctx.fillStyle="rgba(255,255,255,.9)";ctx.fill();ctx.strokeStyle="#555";ctx.lineWidth=1;ctx.stroke();}
+    pts.forEach((p,i)=>{ctx.beginPath();ctx.arc(p[0],p[1],i===S.selV?8:6,0,7);ctx.fillStyle=i===S.selV?"#facc15":"#fff";ctx.fill();ctx.strokeStyle="#111";ctx.lineWidth=1.5;ctx.stroke();});}
+  // رسم جارٍ
+  if(S.drawing&&S.drawing.length){const pts=S.drawing.map(p=>W2S(p[0],p[1]));
+    drawFrontLine(pts,S.type,2.4,.8);pts.forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],5,0,7);ctx.fillStyle="#fff";ctx.fill();ctx.strokeStyle=COL[S.type];ctx.lineWidth=2;ctx.stroke();});}
+}
+
+// ---------- هندسة
+function distSeg(px,py,x0,y0,x1,y1){const dx=x1-x0,dy=y1-y0,L=dx*dx+dy*dy;let t=L?((px-x0)*dx+(py-y0)*dy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-(x0+t*dx),py-(y0+t*dy));}
+function hitFront(x,y,thr){let best=-1,bd=thr;S.fronts.forEach((f,i)=>{const pts=f.coords.map(p=>W2S(p[0],p[1]));
+  for(let j=1;j<pts.length;j++){const d=distSeg(x,y,pts[j-1][0],pts[j-1][1],pts[j][0],pts[j][1]);if(d<bd){bd=d;best=i;}}});return best;}
+function hitHandle(x,y){ if(S.sel<0)return null;const pts=S.fronts[S.sel].coords.map(p=>W2S(p[0],p[1]));
+  let bi=-1,bd=17;pts.forEach((p,i)=>{const d=Math.hypot(x-p[0],y-p[1]);if(d<bd){bd=d;bi=i;}});
+  if(bi>=0) return {v:bi};
+  for(let i=0;i<pts.length-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2];if(Math.hypot(x-m[0],y-m[1])<=14)return {mid:i,at:m};}
+  return null;}
+
+// ---------- حالة وتراجع
+const clone=o=>JSON.parse(JSON.stringify(o));
+function pushUndo(){S.undo.push(clone(S.fronts));if(S.undo.length>60)S.undo.shift();}
+function changed(){S.reviewed=false;persist();syncUI();draw();}
+function say(t){$("status").textContent=t;}
+function syncUI(){
+  document.querySelectorAll("#types button").forEach(b=>b.classList.toggle("on",b.dataset.t===S.type));
+  $("mMove").classList.toggle("on",S.mode==="move");$("mDraw").classList.toggle("on",S.mode==="draw");
+  $("bFinish").style.display=$("bCancel").style.display=(S.drawing&&S.drawing.length)?"":"none";
+  $("noF").checked=S.noF;
+  const n=S.fronts.length, nm=S.fronts.filter(f=>f.src!=="auto").length;
+  if(S.cur) say(`${S.cur.valid} · ${n} جبهة (${nm} معدّلة/يدوية)${S.reviewed?" · ✓ تمت المراجعة":" · لم تُعتمد بعد"}`);
+}
+function key(){return "ref_"+S.cur.id;}
+function persist(){ if(!S.cur)return; try{localStorage.setItem(key(),JSON.stringify(refObj()));}catch(e){} }
+function refObj(){return {schema:"ref_v1",case_id:S.cur.id,model:S.cur.model,valid:S.cur.valid,analyst:$("analyst").value.trim(),
+  updated:new Date().toISOString(),reviewed:S.reviewed,no_fronts:S.noF,
+  fronts:S.fronts.map(f=>({type:f.type,coords:f.coords.map(p=>[+p[0].toFixed(3),+p[1].toFixed(3)]),src:f.src||"manual"}))};}
+
+// ---------- تحميل
+async function loadCase(id){
+  const r=await fetch("cases/"+id+".json");S.cur=await r.json();
+  let saved=null;try{saved=JSON.parse(localStorage.getItem("ref_"+id)||"null");}catch(e){}
+  S.undo=[];S.sel=-1;S.selV=-1;S.drawing=null;
+  if(saved){S.fronts=saved.fronts;S.reviewed=!!saved.reviewed;S.noF=!!saved.no_fronts;if(saved.analyst)$("analyst").value=saved.analyst;}
+  else{S.fronts=S.cur.fronts.map(f=>({type:f.type,coords:f.coords,src:"auto"}));S.reviewed=false;S.noF=false;}
+  fit();syncUI();draw();
+  history.replaceState(null,"","?case="+id);
+}
+function fillSelect(){
+  const sel=$("caseSel");sel.innerHTML="";
+  S.cases.forEach(c=>{const o=document.createElement("option");o.value=c.id;let ok="";
+    try{const s=JSON.parse(localStorage.getItem("ref_"+c.id)||"null");if(s&&s.reviewed)ok="✓ ";}catch(e){}
+    o.textContent=ok+c.label;sel.appendChild(o);});
+}
+async function init(){
+  try{
+    const [b,i]=await Promise.all([fetch("base.json").then(r=>r.json()),fetch("cases/index.json").then(r=>r.json())]);
+    S.base=b;S.cases=i.cases;fillSelect();
+    const want=new URLSearchParams(location.search).get("case");
+    const id=(want&&S.cases.find(c=>c.id===want))?want:S.cases[0].id;$("caseSel").value=id;await loadCase(id);
+  }catch(e){say("تعذر تحميل البيانات. افتح الصفحة عبر خادم ويب (GitHub Pages أو python -m http.server) وليس كملف مباشر. "+e);}
+}
+$("caseSel").onchange=e=>loadCase(e.target.value);
+$("analyst").onchange=()=>persist();
+
+// ---------- تفاعل
+const ptrs=new Map();let drag=null,pinch=null;
+const pos=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
+cv.addEventListener("pointerdown",e=>{
+  cv.setPointerCapture(e.pointerId);const p=pos(e);ptrs.set(e.pointerId,p);
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2],v:{...S.view}};drag=null;return;}
+  drag={start:p,last:p,moved:false,kind:"pan",v:{...S.view}};
+  if(S.mode==="move"&&S.sel>=0){const h=hitHandle(p[0],p[1]);
+    if(h&&h.v!==undefined){pushUndo();S.selV=h.v;drag.kind="vertex";}
+    else if(h&&h.mid!==undefined){pushUndo();const l=S2L(h.at[0],h.at[1]);S.fronts[S.sel].coords.splice(h.mid+1,0,l);S.selV=h.mid+1;drag.kind="vertex";}
+  }
+  draw();
+});
+cv.addEventListener("pointermove",e=>{
+  if(!ptrs.has(e.pointerId))return;const p=pos(e);ptrs.set(e.pointerId,p);
+  if(pinch&&ptrs.size>=2){const [a,b]=[...ptrs.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+    const f=d/pinch.d;S.view.s=pinch.v.s*f;S.view.ox=m[0]-(pinch.m[0]-pinch.v.ox)*f;S.view.oy=m[1]-(pinch.m[1]-pinch.v.oy)*f;draw();return;}
+  if(!drag)return;
+  if(Math.hypot(p[0]-drag.start[0],p[1]-drag.start[1])>6)drag.moved=true;
+  if(drag.kind==="vertex"&&drag.moved){const l=S2L(p[0],p[1]);S.fronts[S.sel].coords[S.selV]=l;draw();}
+  else if(drag.kind==="pan"&&drag.moved){S.view.ox=drag.v.ox+(p[0]-drag.start[0]);S.view.oy=drag.v.oy+(p[1]-drag.start[1]);draw();}
+});
+function endPtr(e){
+  const p=ptrs.get(e.pointerId)||pos(e);ptrs.delete(e.pointerId);
+  if(pinch){if(ptrs.size<2)pinch=null;drag=null;return;}
+  if(!drag)return;const d=drag;drag=null;
+  if(d.kind==="vertex"){ if(d.moved){changed();} else {draw();} return; }
+  if(!d.moved){                                   // نقرة
+    if(S.mode==="draw"){S.drawing=S.drawing||[];S.drawing.push(S2L(p[0],p[1]));syncUI();draw();}
+    else{const i=hitFront(p[0],p[1],20);S.sel=i;S.selV=-1;
+      if(i>=0){S.type=S.fronts[i].type;} syncUI();draw();}
+  }
+}
+cv.addEventListener("pointerup",endPtr);cv.addEventListener("pointercancel",endPtr);
+cv.addEventListener("wheel",e=>{e.preventDefault();const p=pos(e),f=Math.exp(-e.deltaY*0.0015);
+  S.view.ox=p[0]-(p[0]-S.view.ox)*f;S.view.oy=p[1]-(p[1]-S.view.oy)*f;S.view.s*=f;draw();},{passive:false});
+// تحديد نقطة بنقرة على مقبض في وضع التحريك
+cv.addEventListener("click",e=>{ if(S.mode!=="move"||S.sel<0)return;const p=pos(e),h=hitHandle(p[0],p[1]);if(h&&h.v!==undefined){S.selV=h.v;draw();}});
+
+// ---------- أزرار
+function setMode(m){S.mode=m;if(m==="move"){S.drawing=null;}syncUI();draw();}
+$("mMove").onclick=()=>setMode("move");$("mDraw").onclick=()=>{S.sel=-1;S.selV=-1;setMode("draw");};
+document.querySelectorAll("#types button").forEach(b=>b.onclick=()=>{S.type=b.dataset.t;
+  if(S.mode==="move"&&S.sel>=0&&S.fronts[S.sel].type!==S.type){pushUndo();S.fronts[S.sel].type=S.type;S.fronts[S.sel].src="manual";changed();}else syncUI();draw();});
+$("bFinish").onclick=()=>{ if(S.drawing&&S.drawing.length>=2){pushUndo();S.fronts.push({type:S.type,coords:S.drawing,src:"manual"});S.sel=S.fronts.length-1;S.drawing=null;S.mode="move";S.noF=false;changed();}else say("ضع نقطتين على الأقل.");};
+$("bCancel").onclick=()=>{S.drawing=null;syncUI();draw();};
+$("bFlip").onclick=()=>{ if(S.sel<0)return say("حدّد جبهة أولاً.");pushUndo();S.fronts[S.sel].coords.reverse();S.fronts[S.sel].src="manual";changed();};
+$("bDelF").onclick=()=>{ if(S.sel<0)return say("حدّد جبهة أولاً.");pushUndo();S.fronts.splice(S.sel,1);S.sel=-1;S.selV=-1;changed();};
+$("bDelV").onclick=()=>{ if(S.sel<0||S.selV<0)return say("حدّد نقطة (المسّها) أولاً.");const f=S.fronts[S.sel];
+  if(f.coords.length<=2)return say("الجبهة نقطتان فقط؛ احذفها كاملة.");pushUndo();f.coords.splice(S.selV,1);S.selV=-1;f.src="manual";changed();};
+$("bUndo").onclick=()=>{ if(!S.undo.length)return say("لا شيء للتراجع.");S.fronts=S.undo.pop();S.sel=-1;S.selV=-1;changed();};
+$("bReset").onclick=()=>{ if(!confirm("استعادة الاقتراح الآلي وفقدان تعديلاتك في هذه الحالة؟"))return;pushUndo();
+  S.fronts=S.cur.fronts.map(f=>({type:f.type,coords:f.coords,src:"auto"}));S.sel=-1;S.noF=false;changed();};
+$("noF").onchange=e=>{S.noF=e.target.checked;if(S.noF){ if(S.fronts.length&&confirm("حذف جميع الجبهات في هذه الحالة؟")){pushUndo();S.fronts=[];S.sel=-1;} else if(S.fronts.length){S.noF=false;} }changed();};
+function download(name,text,mime){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:mime||"application/json"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);}
+$("bSave").onclick=()=>{ if(!$("analyst").value.trim())return say("اكتب اسم المحلل أولاً.");
+  if(!S.fronts.length&&!S.noF)return say("لا جبهات: فعّل «لا جبهات في هذه الحالة» لتأكيد ذلك.");
+  S.reviewed=true;persist();fillSelect();$("caseSel").value=S.cur.id;download("ref_"+S.cur.id+".json",JSON.stringify(refObj(),null,1));syncUI();};
+function tok(lon,lat){return String(Math.round(Math.abs(lat)*100)).padStart(4,"0")+String(Math.round(Math.abs(lon)*100)).padStart(5,"0")+(lon>=0?"E":"W");}
+$("bBull").onclick=()=>{const v=new Date(S.cur.valid),p=n=>String(n).padStart(2,"0");
+  const L=["MANUAL REVIEW "+S.cur.id,"SURFACE PROG VALID "+p(v.getUTCMonth()+1)+p(v.getUTCDate())+p(v.getUTCHours())+"Z "+v.getUTCFullYear()];
+  S.fronts.forEach(f=>{const t=f.coords.map(c=>tok(c[0],c[1]));L.push(f.type+" "+t.slice(0,8).join(" "));for(let i=8;i<t.length;i+=8)L.push(t.slice(i,i+8).join(" "));});
+  download("ref_"+S.cur.id+".txt",L.join("\n")+"\n","text/plain");};
+$("helpBtn").onclick=()=>{const h=$("help");h.style.display=h.style.display==="block"?"none":"block";};
+init();
+</script>
+</body>
+</html>

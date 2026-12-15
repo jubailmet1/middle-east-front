@@ -17,7 +17,7 @@ import argparse
 import os
 import re
 import string
-from datetime import datetime
+from datetime import datetime, timezone
 
 import cartopy.crs as ccrs
 import matplotlib
@@ -53,8 +53,9 @@ def decode_coords(token):
     if hemi not in "EW":
         hemi = "W"  # الافتراضي في نشرات WPC
     split = {7: 3, 9: 4}.get(len(digits), len(digits) // 2)   # 9 أرقام = مئات الدرجة
-    lat = int(digits[:split]) / 10.0
-    lon = int(digits[split:]) / 10.0
+    # الفاصلة العشرية بعد رقمين للعرض وثلاثة للطول (7 أرقام = أعشار، 9 أرقام = مئات الدرجة)
+    lat = float(digits[:split][:2] + "." + digits[:split][2:])
+    lon = float(digits[split:][:3] + "." + digits[split:][3:])
     return (lon if hemi == "E" else -lon), lat
 
 
@@ -62,7 +63,7 @@ FRONTS = {"WARM", "COLD", "STNRY", "OCFNT", "TROF"}
 
 
 def parse_bulletin(path):
-    rows, valid, year = [], None, datetime.utcnow().year
+    rows, valid, year = [], None, datetime.now(timezone.utc).year
     with open(path, encoding="utf-8") as f:
         text = f.read()
     # الأسطر التي تبدأ برقم تكمل السطر السابق (كما في نشرات WPC)
