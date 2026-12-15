@@ -94,7 +94,7 @@ def render(an, fronts, out, mode_note, interval=4, dpi=160, countries=None, res=
                  an.valid.strftime("%Y-%m-%d %H"), mode_note),
              ha="center", fontsize=10.5, color="#4b5563")
     fig.text(0.05, 0.035,
-             "Data: NOAA/NCEP GFS via NOMADS · isobars every %d hPa · MetPy · Cartopy · "
+             "Data: NOAA/NCEP GFS via NOMADS · isobars: GFS mean sea level pressure (PRMSL), every %d hPa, bold every 20 · MetPy · Cartopy · "
              "Natural Earth %s · EXPERIMENTAL" % (interval, res), fontsize=8, color="#6b7280")
     fig.savefig(out, dpi=dpi, facecolor="white")
     plt.close(fig)
