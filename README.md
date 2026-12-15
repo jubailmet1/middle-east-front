@@ -8,8 +8,6 @@ highs, lows, troughs and fronts with traditional meteorological symbols (MetPy `
 
 > The bundled bulletin is **synthetic / illustrative**, not an operational analysis.
 
-## Bulletin format (manual fronts)
-
 ## Why a custom parser?
 MetPy's `parse_wpc_surface_bulletin` assumes western longitudes (North America). This project
 uses the same bulletin structure but each coordinate carries an `E`/`W` suffix:
