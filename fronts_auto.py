@@ -31,7 +31,7 @@ def theta_w(t_k, rh_pct, p_hpa):
     """درجة حرارة الكرة الرطبة الكامنة θw (كلفن): محافظة ولا تهيمن عليها الرطوبة كما θe."""
     td = mpcalc.dewpoint_from_relative_humidity(t_k * units.K,
                                                 np.clip(rh_pct, 1, 100) * units.percent)
-    p = np.full_like(t_k, p_hpa, dtype=float) * units.hPa
+    p = np.broadcast_to(np.asarray(p_hpa, float), np.shape(t_k)) * units.hPa
     return mpcalc.wet_bulb_potential_temperature(p, t_k * units.K, td).to("K").magnitude
 
 
@@ -66,29 +66,28 @@ def _runs(code):
     return out
 
 
-def detect_fronts(lon, lat, t850, rh850, u850, v850, sp_hpa, valid_time=None, level=850.0,
-                  sigma_deg=0.75, gmin=2.5, gtheta_min=1.5, min_len_km=500.0, min_run_km=300.0,
-                  vn_thresh=1.0, min_lat=18.0, extent=(20, 70, 8, 46),
-                  terrain_margin_hpa=30.0, smooth_deg=0.5):
-    """يعيد DataFrame بنفس أعمدة محلّل النشرات: valid, feature, strength, geometry."""
+def detect_from_fields(lon, lat, tau_raw, theta_raw, u_raw, v_raw, valid, valid_time=None,
+                       sigma_deg=0.75, gmin=2.5, gtheta_min=1.5, min_len_km=500.0,
+                       min_run_km=300.0, vn_thresh=1.0, min_lat=18.0, extent=(20, 70, 8, 46),
+                       smooth_deg=0.5):
+    """النواة: تكشف الجبهات من حقول جاهزة (τ=θw، θ، الرياح) وقناع صلاحية.
+    يعيد DataFrame بنفس أعمدة محلّل النشرات: valid, feature, strength, geometry."""
     lon = np.asarray(lon, float)
     lat = np.asarray(lat, float)
     step = float(abs(lon[1] - lon[0]))
     sig = sigma_deg / step
 
-    # الصلاحية: فقط حيث المستوى فوق سطح الأرض بهامش (بعيداً عن الاستقراء تحت الأرض)
-    valid = sp_hpa > (level + terrain_margin_hpa)
     bad = binary_dilation(~valid, iterations=max(1, int(1.0 / step)))
     ll_lon, ll_lat = np.meshgrid(lon, lat)
     box = ((ll_lon >= extent[0] - 1) & (ll_lon <= extent[1] + 1)
            & (ll_lat >= max(extent[2] - 1, min_lat)) & (ll_lat <= extent[3] + 1))
 
-    tau = _nsmooth(theta_w(t850, rh850, level), valid, sig)
+    tau = _nsmooth(tau_raw, valid, sig)
     # شرط حراري صريح: تباين θ الجاف (يستبعد خطوط الجفاف/الرطوبة بلا فرق حراري فعلي)
-    theta = _nsmooth(t850 * (1000.0 / level) ** 0.2857, valid, sig)
+    theta = _nsmooth(theta_raw, valid, sig)
     tgx, tgy = _grad(theta, lat, lon)
-    u = _nsmooth(u850, valid, sig)
-    v = _nsmooth(v850, valid, sig)
+    u = _nsmooth(u_raw, valid, sig)
+    v = _nsmooth(v_raw, valid, sig)
 
     gx, gy = _grad(tau, lat, lon)
     g = np.hypot(gx, gy)                             # كلفن/كم
@@ -156,6 +155,60 @@ def detect_fronts(lon, lat, t850, rh850, u850, v850, sp_hpa, valid_time=None, le
             geom = LineString(LineString(seg).simplify(step * 0.15).coords)
             rows.append((valid_time, {1: "COLD", -1: "WARM", 0: "STNRY"}[c], np.nan, geom))
     return pd.DataFrame(rows, columns=["valid", "feature", "strength", "geometry"])
+
+
+def detect_fronts(lon, lat, t850, rh850, u850, v850, sp_hpa, valid_time=None, level=850.0,
+                  terrain_margin_hpa=30.0, **kw):
+    """الوضع الكلاسيكي: مستوى ضغطي ثابت (يُقنَّع حيث يقع تحت الأرض)."""
+    valid = sp_hpa > (level + terrain_margin_hpa)
+    return detect_from_fields(lon, lat, theta_w(t850, rh850, level),
+                              t850 * (1000.0 / level) ** 0.2857, u850, v850, valid,
+                              valid_time=valid_time, **kw)
+
+
+def agl_fields(gh, t, r, u, v, p_levels, orog, h=800.0, top_margin=300.0):
+    """يستكمل الحقول عند ارتفاع ثابت h (م) فوق سطح الأرض لكل عمود (تابع للتضاريس).
+
+    gh,t,r,u,v : (K, ny, nx) على مستويات ضغط p_levels (K،) هيكتوباسكال.
+    يعيد: τ=θw، θ، u، v، قناع الصلاحية، الارتفاع فوق سطح البحر للمستوى.
+    """
+    order = np.argsort(-np.asarray(p_levels, float))          # ضغط تنازلي = ارتفاع تصاعدي
+    pl = np.asarray(p_levels, float)[order]
+    gh, t, r, u, v = (np.asarray(a, float)[order] for a in (gh, t, r, u, v))
+    K = gh.shape[0]
+    zt = np.asarray(orog, float) + h                           # الارتفاع المطلوب (م فوق البحر)
+    k0 = np.clip((gh <= zt[None]).sum(0) - 1, 0, K - 2)
+
+    def take(a, k):
+        return np.take_along_axis(a, k[None], 0)[0]
+    g0, g1 = take(gh, k0), take(gh, k0 + 1)
+    w = np.clip((zt - g0) / np.maximum(g1 - g0, 1.0), 0.0, 1.0)
+
+    def interp(a):
+        return take(a, k0) * (1 - w) + take(a, k0 + 1) * w
+    lnp = np.log(pl)[:, None, None] * np.ones_like(gh)
+    p = np.exp(interp(lnp))
+    T, R, U, V = interp(t), interp(r), interp(u), interp(v)
+    valid = zt < (gh[-1] - top_margin)
+    return theta_w(T, R, p), T * (1000.0 / p) ** 0.2857, U, V, valid, zt
+
+
+def detect_fronts_agl(lon, lat, gh, t, r, u, v, p_levels, orog, valid_time=None, agl=800.0,
+                      extent=(20, 70, 8, 46), **kw):
+    """الوضع التابع للتضاريس: حقول عند agl م فوق الأرض + إزالة اعتماد τ,θ على الارتفاع.
+
+    τ و θ يتغيران مع الارتفاع (θw ~1-2 K/km، θ ~3-4 K/km)، فيظهر تدرج زائف عند حواف الهضاب.
+    نقدّر الميل الرأسي من انحدار خطي عام على المنطقة ونطرحه قبل حساب التدرجات.
+    """
+    tau, theta, U, V, valid, zt = agl_fields(gh, t, r, u, v, p_levels, orog, h=agl)
+    LL, LA = np.meshgrid(np.asarray(lon, float), np.asarray(lat, float))
+    m = (valid & np.isfinite(tau) & (LL >= extent[0]) & (LL <= extent[1])
+         & (LA >= extent[2]) & (LA <= extent[3]))
+    for arr in (tau, theta):
+        b = np.polyfit(zt[m] / 1000.0, arr[m], 1)[0]           # كلفن/كم
+        arr -= b * zt / 1000.0
+    return detect_from_fields(lon, lat, tau, theta, U, V, valid, valid_time=valid_time,
+                              extent=extent, **kw)
 
 
 def _tok(lon, lat):

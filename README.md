@@ -60,7 +60,14 @@ Workflow: let it detect → `--save-bulletin` → fix/add/delete fronts in the t
 **Known limits (be critical of the output):**
 - Not validated against official analyses; treat as a *first guess* for an analyst, not an operational product.
 - **No occluded fronts or troughs** are detected. Weak/quiet days correctly produce few or no fronts.
-- Fronts over high ground (Anatolian/Iranian plateaus, Ethiopian highlands) are masked where 850 hPa is underground; south of 18°N is skipped.
+- Default `--mode isobaric` (850 hPa) masks high ground (Anatolian/Iranian plateaus, Ethiopian highlands) where that level is
+  underground, and skips everything south of 18°N. Fronts there are missed.
+- `--mode agl` (experimental) uses fields at a fixed height above ground (`--agl 800` m, interpolated from 11 pressure levels,
+  ~7 MB download) with a linear elevation correction, so plateaus are covered. In my 4-case test it gave the same results as the
+  default at default thresholds, but at sensitive thresholds it produced many more lines over Iran/Pakistan that I could not
+  verify and that look doubtful. Without a human-analysis reference for this region I cannot say it is more accurate.
+- A side-by-side check against Ventusky's (ICON-based, own AI) fronts for 2026-12-15 18Z agreed on the Libyan low, the Balkan high
+  and a Black Sea cold front, but missed their Anatolian/East-Mediterranean fronts and added a doubtful one near the Red Sea hills.
 - Highs/lows need ≥1.5 hPa prominence over the surrounding 10° and are skipped over terrain >1000 m. Broad ridges give no "H".
 - Needs network access to `nomads.ncep.noaa.gov` (and `naturalearth.s3.amazonaws.com` for the 50 m base map). GRIB reading uses
   `cfgrib`/`eccodes` (on Windows: `conda install -c conda-forge eccodes cfgrib`).

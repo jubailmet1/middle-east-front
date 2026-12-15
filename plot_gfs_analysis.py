@@ -44,21 +44,25 @@ def latest_cycle(now=None):
     return t.replace(hour=t.hour // 6 * 6, minute=0, second=0, microsecond=0, tzinfo=None)
 
 
-def grib_url(cycle, fhr, level=850):
+LEVELS = (1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600)
+
+
+def grib_url(cycle, fhr, levels=LEVELS):
     d, h = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
     q = (f"dir=%2Fgfs.{d}%2F{h}%2Fatmos&file=gfs.t{h}z.pgrb2.0p25.f{fhr:03d}"
          "&var_PRMSL=on&var_HGT=on&var_PRES=on&var_TMP=on&var_RH=on&var_UGRD=on&var_VGRD=on"
-         f"&lev_mean_sea_level=on&lev_surface=on&lev_{level}_mb=on&subregion="
+         "&lev_mean_sea_level=on&lev_surface=on" + "".join(f"&lev_{l}_mb=on" for l in levels)
+         + "&subregion="
          + "".join(f"&{k}={v}" for k, v in BOX.items()))
     return f"{NOMADS}?{q}"
 
 
-def fetch(cycle, fhr, level=850):
+def fetch(cycle, fhr, levels=LEVELS):
     os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, f"gfs_fronts_{cycle:%Y%m%d%H}_f{fhr:03d}_{level}.grib2")
+    path = os.path.join(CACHE, f"gfs_{"ml" if len(levels) > 1 else f"p{levels[0]}"}_{cycle:%Y%m%d%H}_f{fhr:03d}.grib2")
     if os.path.exists(path) and os.path.getsize(path) > 1000:
         return path
-    req = urllib.request.Request(grib_url(cycle, fhr, level), headers={"User-Agent": "middle-east-fronts"})
+    req = urllib.request.Request(grib_url(cycle, fhr, levels), headers={"User-Agent": "middle-east-fronts"})
     with urllib.request.urlopen(req, timeout=90) as r:
         data = r.read()
     if data[:4] != b"GRIB":
@@ -68,13 +72,13 @@ def fetch(cycle, fhr, level=850):
     return path
 
 
-def get_field(cycle, fhr, level=850, tries=4):
+def get_field(cycle, fhr, levels=LEVELS, tries=4):
     """يحمّل الدورة المطلوبة، وإن لم تتوفر يرجع للدورات الأقدم (إذا لم تُحدَّد الدورة يدوياً)."""
     last = None
     for k in range(tries):
         c = cycle - dt.timedelta(hours=6 * k)
         try:
-            return c, fetch(c, fhr, level)
+            return c, fetch(c, fhr, levels)
         except (urllib.error.URLError, RuntimeError) as e:
             last = e
             print(f"تعذر تحميل دورة {c:%Y-%m-%d %HZ}: {e}", file=sys.stderr)
@@ -116,8 +120,11 @@ def main():
     ap.add_argument("--fronts", help="ملف نشرة جبهات يدوية بدل الكشف الآلي (الجبهات والمحاور فقط)")
     ap.add_argument("--no-fronts", action="store_true", help="بدون جبهات")
     ap.add_argument("--save-bulletin", help="يحفظ المراكز والجبهات في نشرة نصية قابلة للتعديل")
-    ap.add_argument("--level", type=int, default=850, choices=(850, 925, 700),
-                    help="مستوى حقول الكشف (hPa)")
+    ap.add_argument("--mode", choices=("agl", "isobaric"), default="isobaric",
+                    help="isobaric: مستوى ضغطي ثابت (افتراضي، محافظ) | agl: ارتفاع ثابت فوق الأرض (تجريبي، يغطي الهضاب)")
+    ap.add_argument("--agl", type=float, default=800.0, help="الارتفاع فوق الأرض (م) في الوضع agl")
+    ap.add_argument("--level", type=int, default=850, choices=LEVELS,
+                    help="مستوى الضغط (hPa) في الوضع isobaric")
     ap.add_argument("--gmin", type=float, default=2.5, help="عتبة تدرج θw (كلفن/100كم)")
     ap.add_argument("--gtheta", type=float, default=1.5, help="عتبة تدرج θ الجاف (كلفن/100كم)")
     ap.add_argument("--min-lat", type=float, default=18.0, help="أدنى خط عرض لكشف الجبهات")
@@ -128,11 +135,12 @@ def main():
     ap.add_argument("--dpi", type=int, default=160)
     a = ap.parse_args()
 
+    levels = LEVELS if a.mode == "agl" else (a.level,)
     if a.cycle:
         cycle = dt.datetime.strptime(a.cycle, "%Y%m%d%H")
-        path, cyc = fetch(cycle, a.fhr, a.level), cycle
+        path, cyc = fetch(cycle, a.fhr, levels), cycle
     else:
-        cyc, path = get_field(latest_cycle(), a.fhr, a.level)
+        cyc, path = get_field(latest_cycle(), a.fhr, levels)
 
     def opn(level):
         return xr.open_dataset(path, engine="cfgrib", backend_kwargs={
@@ -151,10 +159,20 @@ def main():
         fr = pm.parse_bulletin(a.fronts)
         fronts = fr[fr.feature.isin(pm.FRONTS)]
     else:
-        fronts = fa.detect_fronts(lon, lat, dsi.t.values, dsi.r.values, dsi.u.values,
-                                  dsi.v.values, dso.sp.values / 100.0, valid_time=valid,
-                                  level=float(a.level), sigma_deg=a.sigma, gmin=a.gmin, gtheta_min=a.gtheta,
-                                  min_len_km=a.min_len, min_lat=a.min_lat)
+        kw = dict(valid_time=valid, sigma_deg=a.sigma, gmin=a.gmin, gtheta_min=a.gtheta,
+                  min_len_km=a.min_len, min_lat=a.min_lat)
+        lv = dsi.isobaricInhPa.values
+        if a.mode == "agl":
+            fronts = fa.detect_fronts_agl(lon, lat, dsi.gh.values, dsi.t.values, dsi.r.values,
+                                          dsi.u.values, dsi.v.values, lv, dso.orog.values,
+                                          agl=a.agl, **kw)
+        else:
+            def lvl(x):                     # مستوى واحد قد يأتي 2D وليس 3D
+                x = x.values
+                return x if x.ndim == 2 else x[int(np.argmin(abs(lv - a.level)))]
+            fronts = fa.detect_fronts(lon, lat, lvl(dsi.t), lvl(dsi.r), lvl(dsi.u), lvl(dsi.v),
+                                      dso.sp.values / 100.0,
+                                      level=float(a.level), **kw)
     if a.save_bulletin:
         fa.to_bulletin(centers, fronts, valid, a.save_bulletin,
                        note="MANUAL FRONTS" if a.fronts else "AUTO-GENERATED FROM GFS (TFP)")
@@ -182,6 +200,7 @@ def main():
     fig.text(0.5, 0.945, pm.ar("ضغط سطح البحر والمرتفعات والمنخفضات – الشرق الأوسط"),
              ha="center", fontsize=18, fontweight="bold")
     note = ("manual fronts" if a.fronts else "no fronts" if a.no_fronts
+            else f"auto fronts (TFP, {a.agl:.0f} m AGL)" if a.mode == "agl"
             else f"auto fronts (TFP, {a.level} hPa)")
     fig.text(0.5, 0.905,
              f"GFS 0.25°  |  cycle {cyc:%Y-%m-%d %H}Z +{a.fhr:03d}h  |  "
