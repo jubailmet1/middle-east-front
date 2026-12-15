@@ -30,3 +30,6 @@ Base map: Natural Earth 50m via Cartopy when online; otherwise the bundled 110m 
 (public-domain Natural Earth data, as shipped with geopandas 0.14).
 
 Arabic labels rely on matplotlib ≥ 3.10 text shaping (raqm).
+
+## License
+MIT — see [LICENSE](LICENSE). The bundled country outlines are public-domain Natural Earth data.
