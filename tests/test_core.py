@@ -119,3 +119,16 @@ def test_ideal_trough_axis_and_surge():
     u = np.full_like(p, 7.0); v = np.full_like(p, -7.0)     # رياح شمالية غربية 9.9 م/ث
     assert rg.detect_surges(lon, lat, u, v, speed=8.0)
     assert not rg.detect_surges(lon, lat, -u, v, speed=8.0)  # شمالية شرقية: ليست اندفاعاً
+
+
+def test_consensus_two_models():
+    import pandas as pd
+    from shapely.geometry import LineString
+    from consensus import consensus
+    cols = ["valid", "feature", "strength", "geometry"]
+    mk = lambda rows: pd.DataFrame([(None, t, None, LineString(c)) for t, c in rows], columns=cols)
+    a = mk([("COLD", [(30, 35), (35, 38), (40, 40)]), ("WARM", [(50, 30), (55, 32)])])
+    b = mk([("COLD", [(30, 35.5), (35, 38.4), (40, 40.3)]), ("COLD", [(60, 20), (65, 22)])])
+    c = consensus(a, b, tol_km=100)
+    assert len(c.agreed) == 1 and c.agreed.iloc[0].feature == "COLD"
+    assert len(c.only_a) == 1 and len(c.only_b) == 1
