@@ -1,0 +1,7 @@
+metpy
+cartopy
+matplotlib>=3.10
+pandas
+scipy
+shapely
+pyshp
