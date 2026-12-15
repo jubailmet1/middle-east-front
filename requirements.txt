@@ -5,3 +5,6 @@ pandas
 scipy
 shapely
 pyshp
+xarray
+cfgrib
+eccodes

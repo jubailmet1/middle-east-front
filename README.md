@@ -31,5 +31,25 @@ Base map: Natural Earth 50m via Cartopy when online; otherwise the bundled 110m 
 
 Arabic labels rely on matplotlib ≥ 3.10 text shaping (raqm).
 
+## Real data: GFS sea-level pressure + centres (`plot_gfs_analysis.py`)
+Downloads a small GRIB subset (PRMSL + terrain height, ~200 KB) of the latest NOAA/NCEP GFS 0.25° cycle
+from [NOMADS](https://nomads.ncep.noaa.gov), draws isobars, detects highs/lows, and optionally overlays
+**hand-drawn fronts** from a bulletin file.
+
+![gfs](example_gfs_middle_east.png)
+
+```bash
+python plot_gfs_analysis.py                         # latest cycle, analysis (f000)
+python plot_gfs_analysis.py --fhr 24                # +24 h forecast
+python plot_gfs_analysis.py --cycle 2026121506      # specific cycle (UTC)
+python plot_gfs_analysis.py --fronts my_fronts.txt  # your fronts over real pressure
+```
+Notes:
+- Fronts are **not** derived from GFS; the analyst draws them (bulletin format above). Pressure and centres are real model data.
+- Centres need ≥1.5 hPa prominence over the surrounding 10° and are skipped over terrain >1000 m
+  (reduced sea-level pressure is unreliable there). Broad ridges without a closed centre give no "H".
+- Needs network access to `nomads.ncep.noaa.gov`. GRIB reading uses `cfgrib`/`eccodes`
+  (on Windows, `conda install -c conda-forge eccodes cfgrib` is the easiest route).
+
 ## License
 MIT — see [LICENSE](LICENSE). The bundled country outlines are public-domain Natural Earth data.
