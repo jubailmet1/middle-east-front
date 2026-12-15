@@ -74,7 +74,16 @@ def render(an, fronts, out, mode_note, interval=4, dpi=160, countries=None, res=
     pm.plot_features(ax, an.centers)
     manual = mode_note.startswith("manual")
     pm.plot_features(ax, fronts, do_smooth=manual)            # الآلية مصقولة مسبقاً
-    keys = [k for k in ("COLD", "WARM", "OCFNT", "STNRY", "TROF") if (fronts.feature == k).any()]
+    tr = an.troughs if troughs is None else troughs
+    if len(tr):
+        pm.plot_features(ax, tr, do_smooth=True)
+    for ring in getattr(an, "surges", []):
+        xy = np.array(ring)
+        ax.fill(xy[:, 0], xy[:, 1], transform=pm.PC, color="#2a9d8f", alpha=0.28,
+                zorder=4, lw=0)
+        ax.plot(xy[:, 0], xy[:, 1], transform=pm.PC, color="#2a9d8f", lw=1.2, zorder=4)
+    allf = pd.concat([fronts, tr]) if len(tr) else fronts
+    keys = [k for k in ("COLD", "WARM", "OCFNT", "STNRY", "TROF") if (allf.feature == k).any()]
     pm.draw_legend(fig, keys)
 
     fig.text(0.5, 0.945, pm.ar("ضغط سطح البحر والمرتفعات والمنخفضات – الشرق الأوسط"),

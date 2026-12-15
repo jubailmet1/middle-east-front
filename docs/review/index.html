@@ -154,6 +154,7 @@ function draw(){
   S.cur.centers.forEach(c=>{const q=W2S(c.lon,c.lat),col=c.type==="HIGH"?"#1f4fd8":"#d62728";
     haloText(c.type==="HIGH"?"H":"L",q[0],q[1],"bold 24px sans-serif",col);haloText(String(c.p),q[0],q[1]+18,"bold 11px sans-serif",col);});
   // محاور آلية
+  (S.cur.surges||[]).forEach(r=>{const q=r.map(p=>W2S(p[0],p[1]));ctx.save();ctx.beginPath();q.forEach((s,i)=>i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1]));ctx.closePath();ctx.fillStyle="rgba(42,157,143,.25)";ctx.strokeStyle="#2a9d8f";ctx.fill();ctx.stroke();ctx.restore();});
   (S.cur.troughs||[]).forEach(t=>drawFrontLine(t.coords.map(p=>W2S(p[0],p[1])),"TROF",1.6,.55));
   // جبهات
   S.fronts.forEach((f,i)=>{const pts=f.coords.map(p=>W2S(p[0],p[1]));

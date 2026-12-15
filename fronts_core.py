@@ -18,6 +18,7 @@ from scipy.ndimage import gaussian_filter, maximum_filter, minimum_filter, unifo
 from shapely.geometry import LineString, MultiLineString, Point, box
 
 import fronts_auto as fa
+import regional as rg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.environ.get("FRONTS_CACHE", os.path.join(HERE, "data"))
@@ -40,7 +41,7 @@ def grib_url(cycle, fhr, levels=LEVELS):
     d, h = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
     q = ("dir=%%2Fgfs.%s%%2F%s%%2Fatmos&file=gfs.t%sz.pgrb2.0p25.f%03d" % (d, h, h, fhr)
          + "&var_PRMSL=on&var_HGT=on&var_PRES=on&var_TMP=on&var_RH=on&var_UGRD=on&var_VGRD=on"
-         + "&lev_mean_sea_level=on&lev_surface=on" + "".join("&lev_%d_mb=on" % l for l in levels)
+         + "&lev_mean_sea_level=on&lev_surface=on&lev_10_m_above_ground=on" + "".join("&lev_%d_mb=on" % l for l in levels)
          + "&subregion=" + "".join("&%s=%s" % kv for kv in BOX.items()))
     return NOMADS + "?" + q
 
@@ -116,6 +117,7 @@ class Analysis:
     fronts: pd.DataFrame
     troughs: pd.DataFrame
     params: dict
+    surges: list = dataclasses.field(default_factory=list)
     note: str = ""
 
     @property
@@ -124,7 +126,7 @@ class Analysis:
 
 
 def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=True,
-            sigma_deg=0.75, gmin=2.5, gtheta_min=1.5, min_len_km=500.0, min_lat=18.0):
+            sigma_deg=0.75, gmin=2.5, gtheta_min=1.5, min_len_km=500.0, min_lat=18.0, regional=True):
     """تنزيل + كشف. cycle=None ⇒ أحدث دورة متاحة (مع الرجوع للأقدم عند الحاجة)."""
     levels = LEVELS if mode == "agl" else (level,)
     if cycle is None:
@@ -158,8 +160,16 @@ def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=Tru
                 return x if x.ndim == 2 else x[int(np.argmin(abs(lv - level)))]
             fronts = fa.detect_fronts(lon, lat, lvl(dsi.t), lvl(dsi.r), lvl(dsi.u), lvl(dsi.v),
                                       dso.sp.values / 100.0, level=float(level), **kw)
-    return Analysis("GFS", cycle, fhr, valid, lon, lat, p, centers, fronts,
-                    pd.DataFrame([], columns=EMPTY), params)
+    troughs, surges = pd.DataFrame([], columns=EMPTY), []
+    if detect and regional:
+        troughs = rg.detect_troughs(lon, lat, p, dso.orog.values, valid_time=valid)
+        try:                                  # الرياح 10 م قد لا تكون في ملفات قديمة مخزّنة
+            d10 = opn("heightAboveGround")
+            surges = rg.detect_surges(lon, lat, d10.u10.values, d10.v10.values)
+        except Exception:
+            surges = []
+    return Analysis("GFS", cycle, fhr, valid, lon, lat, p, centers, fronts, troughs, params,
+                    surges=surges)
 
 
 # ----------------------------------------------------------------------------- تصدير JSON
@@ -202,5 +212,6 @@ def to_case(an, interval=4):
                      "lat": round(r.geometry.y, 2)} for _, r in an.centers.iterrows()],
         "fronts": front_rows(an.fronts),
         "troughs": front_rows(an.troughs),
+        "surges": an.surges,
         "isobars": isobar_lines(an.lon, an.lat, an.p, interval),
     }

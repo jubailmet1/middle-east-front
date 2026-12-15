@@ -101,3 +101,21 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn(pathlib.Path(tempfile.mkdtemp())) if "tmp_path" in fn.__code__.co_varnames[:1] else fn()
             print("ok", name)
+
+
+def test_ideal_trough_axis_and_surge():
+    import numpy as np
+    import regional as rg
+    lon = np.arange(20, 70.01, 0.5); lat = np.arange(5, 50.01, 0.5)
+    LL, LA = np.meshgrid(lon, lat)
+    # وادٍ ضغطي ممتد شمالاً–جنوباً عند 40°E
+    p = 1015 - 6 * np.exp(-((LL - 40) / 3.0) ** 2) + 0.0 * LA
+    elev = np.zeros_like(p)
+    tr = rg.detect_troughs(lon, lat, p, elev)
+    assert len(tr) >= 1
+    g = tr.geometry.iloc[0]
+    xs = [c[0] for c in g.coords]
+    assert abs(np.mean(xs) - 40) < 1.0 and g.length > 5
+    u = np.full_like(p, 7.0); v = np.full_like(p, -7.0)     # رياح شمالية غربية 9.9 م/ث
+    assert rg.detect_surges(lon, lat, u, v, speed=8.0)
+    assert not rg.detect_surges(lon, lat, -u, v, speed=8.0)  # شمالية شرقية: ليست اندفاعاً
