@@ -1,30 +1,206 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>جبهات الشرق الأوسط (تجريبي)</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1f2937}
-header{padding:14px 18px;background:#fff;border-bottom:1px solid #d9dde3}
-h1{font-size:19px;margin:0 0 4px}main{padding:12px;max-width:1100px;margin:auto}
-img{width:100%;border:1px solid #cbd0d8;background:#fff}
-.warn{background:#fff4d6;border:1px solid #e9c46a;padding:10px 12px;margin:10px 0;border-radius:6px;font-size:14px}
-nav a{margin-inline-end:14px}select{font-size:15px;padding:4px}</style>
-<header><h1>تحليل آلي للجبهات والضغط – الشرق الأوسط</h1>
-<nav><a href="review/">محرر المراجعة</a><a href="https://github.com/jubailmet1/middle-east-front">المشروع</a></nav></header>
-<main>
-<div class="warn"><b>مسودة آلية حساسة بانتظار مراجعة المحلل:</b> قد تحوي جبهات كاذبة كثيرة عمداً كي لا تفوت جبهة حقيقية؛
-المحلل يحذف الكاذب ويُبقي الصحيح من <a href="review/">محرر المراجعة</a>. تجريبي ولم يُقيَّم بعد.</div>
-<p id="meta">…</p>
-<p><input type="range" id="sl" min="0" max="0" value="0" style="width:100%"></p>
-<p id="lab" style="font-size:15px"></p>
-<img id="im" src="latest.png" alt="خريطة الجبهات">
-<p><small>المصدر: NOAA/NCEP GFS عبر NOMADS. الرخصة MIT. الأوقات المحلية بتوقيت الرياض.</small></p>
-</main>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>خرائط الجبهات والطقس – الشرق الأوسط وجواره (تجريبي)</title>
+<style>
+:root{--bg:#f4f5f7;--ink:#1f2937;--mut:#6b7280;--line:#d9dde3;--acc:#1f4fd8}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:10px 14px;background:#fff;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+h1{font-size:17px;margin:0}
+nav a{margin-inline-end:12px;font-size:14px;color:var(--acc)}
+.warn{margin:8px 12px;background:#fff4d6;border:1px solid #e9c46a;border-radius:6px;padding:6px 10px;font-size:13px}
+#wrap{position:relative;margin:0 8px;border:1px solid #cbd0d8;background:#fff;touch-action:none}
+canvas{display:block;width:100%;height:auto;aspect-ratio:70/62;max-height:78vh;min-height:320px}
+#info{position:absolute;top:6px;inset-inline-start:8px;background:rgba(255,255,255,.88);padding:3px 8px;border-radius:5px;font-size:13px;pointer-events:none}
+#ctl{padding:8px 12px 24px}
+.row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:8px 0}
+.seg button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid #bfc5ce;background:#fff;margin-inline-end:-1px}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+label{font-size:14px;white-space:nowrap}
+#sl{width:100%}
+#lab{font-size:14px}
+#play{font:inherit;font-size:14px;padding:5px 12px;border:1px solid #bfc5ce;background:#fff;border-radius:5px}
+.leg{font-size:12px;color:var(--mut);line-height:1.7}
+.sw{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-inline-end:4px}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>الجبهات والطقس – الشرق الأوسط وجواره</h1>
+  <nav><a href="review/">محرر المراجعة</a><a href="https://github.com/jubailmet1/middle-east-front">المشروع</a></nav>
+</header>
+<div class="warn"><b>مسودة آلية حساسة وغير معتمدة:</b> الجبهات ناتج خوارزمية (TFP على GFS) تحوي إنذارات كاذبة عمداً وتنتظر مراجعة المحلل. لا تصلح قراراً تشغيلياً.</div>
+<div id="wrap"><canvas id="cv"></canvas><div id="info">…</div></div>
+<div id="ctl">
+  <div class="row"><span>السطح:</span><span class="seg" id="lvl"></span></div>
+  <div class="row" id="layers"></div>
+  <div class="row"><span>الجبهات:</span>
+    <label><input type="radio" name="fr" value="draft" checked> مسودة حساسة</label>
+    <label><input type="radio" name="fr" value="strict"> متحفظة</label>
+    <label><input type="radio" name="fr" value="off"> إخفاء</label>
+    <label><input type="checkbox" id="oTrof" checked> محاور المنخفضات</label>
+    <label><input type="checkbox" id="oSurge" checked> اندفاع شمالي غربي</label>
+    <label><input type="checkbox" id="oHL" checked> H / L (سطحي)</label>
+    <label><input type="checkbox" id="oLab" checked> الأسماء</label>
+  </div>
+  <div class="row"><button id="play">▶ تشغيل</button><span id="lab"></span></div>
+  <input type="range" id="sl" min="0" max="0" value="0">
+  <p class="leg" id="leg"></p>
+  <p><small>المصدر: NOAA/NCEP GFS عبر NOMADS (دقة 0.25°). الأوقات المحلية بتوقيت الرياض. الرخصة MIT. الضغط السطحي = ضغط سطح البحر المختزل في GFS (PRMSL).</small></p>
+</div>
 <script>
-fetch("latest_index.json").then(r=>r.json()).then(d=>{
- const sl=document.getElementById("sl"),im=document.getElementById("im"),lab=document.getElementById("lab");
- sl.max=d.steps.length-1; let k=Math.max(0,d.steps.findIndex(s=>s.fhr===d.default)); sl.value=k;
- function show(){const s=d.steps[sl.value];im.src=s.png;
-  lab.innerHTML=(s.fhr===0?"<b>تحليل</b>":"<b>تنبؤ +"+s.fhr+" ساعة</b>")+" · صلاحية "+s.valid+" ("+s.local+" الرياض) · جبهات: "+s.nf+" · محاور: "+s.nt;
-  document.getElementById("meta").innerHTML="الدورة: <b>"+d.cycle+"</b> · حرّك الشريط لرؤية تقدم الجبهات";}
- sl.oninput=show; show();
-}).catch(()=>{document.getElementById("meta").textContent="لا بيانات بعد"});
-</script></html>
+"use strict";
+const RAW="https://raw.githubusercontent.com/jubailmet1/middle-east-front/data/";
+const BASEURLS=location.hostname.endsWith("github.io")?[RAW,"data/"]:["data/",RAW];
+const $=id=>document.getElementById(id), cv=$("cv"), ctx=cv.getContext("2d");
+const K=Math.cos(32*Math.PI/180);
+const COL={COLD:"#1f4fd8",WARM:"#d62728",OCFNT:"#7b2d8e",STNRY:"#d62728",TROF:"#e08a00"};
+const LEVELS=[["sfc","سطحي"],["850","850 هب"],["500","500 هب"],["300","300 هب"]];
+const LAYERS={
+  sfc:[["mslp","ضغط سطح البحر",1],["wind","رياح 10 م",1],["t2m","حرارة 2 م",0],["thw850","θw عند 850",0]],
+  850:[["z","ارتفاع الجهد",1],["t","حرارة",1],["wind","رياح",1]],
+  500:[["z","ارتفاع الجهد",1],["t","حرارة",1],["wind","رياح",1]],
+  300:[["z","ارتفاع الجهد",1],["t","حرارة",1],["wind","رياح",1],["jet","التيار النفاث (م/ث)",1]]};
+const LEGEND={sfc:"أسود/رمادي: ضغط سطح البحر (هب، كل 4) · أسهم: رياح 10 م (اللون بالسرعة) · خطوط ملوّنة: حرارة 2 م أو θw",
+  850:"أزرق: ارتفاع الجهد 850 هب (ديكامتر) · أحمر متقطع: حرارة (°م) · أسهم: الرياح",
+  500:"أزرق: ارتفاع الجهد 500 هب (ديكامتر) · أحمر متقطع: حرارة (°م) · أسهم: الرياح",
+  300:"أزرق: ارتفاع الجهد 300 هب (ديكامتر) · أحمر متقطع: حرارة (°م) · بنفسجي: سرعة الرياح 30–90 م/ث (التيار النفاث)"};
+const S={idx:null,step:0,data:{},base:null,level:"sfc",on:{},v:{s:10,ox:0,oy:0},fitted:false,timer:null};
+LEVELS.forEach(([k])=>{S.on[k]={};LAYERS[k].forEach(([n,,d])=>S.on[k][n]=!!d);});
+
+const W2S=(lon,lat)=>[lon*K*S.v.s+S.v.ox,-lat*S.v.s+S.v.oy];
+function fit(){const r=cv.getBoundingClientRect(),e=[10,80,5,60],w=(e[1]-e[0])*K,h=e[3]-e[2];
+  const s=Math.min(r.width/w,r.height/h);S.v.s=s;S.v.ox=r.width/2-((e[0]+e[1])/2)*K*s;S.v.oy=r.height/2+((e[2]+e[3])/2)*s;}
+function resize(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;
+  cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);ctx.setTransform(d,0,0,d,0,0);
+  if(!S.fitted){fit();S.fitted=true;}draw();}
+new ResizeObserver(resize).observe(cv);
+
+function path(p){ctx.beginPath();p.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));}
+function halo(t,x,y,font,col,w){ctx.font=font;ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.lineWidth=w||3;ctx.strokeStyle="rgba(255,255,255,.9)";ctx.strokeText(t,x,y);ctx.fillStyle=col;ctx.fillText(t,x,y);}
+function visible(q){const r=cv.getBoundingClientRect();return q[0]>-20&&q[1]>-20&&q[0]<r.width+20&&q[1]<r.height+20;}
+
+function drawContours(lines,o){ // o: col, major(v)->bool, lw, dash, labelEvery(v)->bool, fmt
+  ctx.save();ctx.lineJoin="round";
+  lines.forEach(l=>{ctx.strokeStyle=o.col(l.v);ctx.lineWidth=o.major(l.v)?o.lw*1.7:o.lw;ctx.setLineDash(o.dash||[]);
+    path(l.c.map(p=>W2S(p[0],p[1])));ctx.stroke();});
+  ctx.setLineDash([]);
+  lines.forEach(l=>{if(!o.label(l.v)||l.c.length<8)return;
+    const m=l.c[Math.floor(l.c.length/2)],q=W2S(m[0],m[1]);if(!visible(q))return;
+    halo(o.fmt(l.v),q[0],q[1],"bold 11px sans-serif",o.txt||"#374151",3);});
+  ctx.restore();}
+const hue=(v,a,b)=>{const f=Math.max(0,Math.min(1,(v-a)/(b-a)));return "hsl("+Math.round(240-240*f)+",72%,42%)";};
+function speedCol(sp){return sp<5?"#4b88c9":sp<10?"#2a9d8f":sp<15?"#e9a820":sp<22?"#e4572e":sp<30?"#b5179e":"#6a0572";}
+
+function drawWind(w,spacingPx){
+  const step=Math.max(1,Math.round(spacingPx/(w.d*K*S.v.s)));
+  ctx.save();ctx.lineCap="round";
+  for(let j=0;j<w.ny;j+=step)for(let i=0;i<w.nx;i+=step){
+    const lon=w.lon0+i*w.d,lat=w.lat0+j*w.d,u=w.u[j*w.nx+i]/2,v=w.v[j*w.nx+i]/2,sp=Math.hypot(u,v);
+    if(sp<1)continue;const q=W2S(lon,lat);if(!visible(q))continue;
+    const L=Math.min(26,6+sp*0.9),ang=Math.atan2(-v,u),dx=Math.cos(ang),dy=Math.sin(ang);
+    const x0=q[0]-dx*L/2,y0=q[1]-dy*L/2,x1=q[0]+dx*L/2,y1=q[1]+dy*L/2;
+    ctx.strokeStyle=speedCol(sp);ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+    const h=Math.min(5,2.5+sp*.12);ctx.beginPath();ctx.moveTo(x1,y1);
+    ctx.lineTo(x1-dx*h*1.6+dy*h*.7,y1-dy*h*1.6-dx*h*.7);ctx.lineTo(x1-dx*h*1.6-dy*h*.7,y1-dy*h*1.6+dx*h*.7);ctx.closePath();ctx.fill();}
+  ctx.restore();}
+
+function drawFront(pts,type,lw,alpha){
+  ctx.save();ctx.globalAlpha=alpha||1;ctx.lineJoin="round";ctx.lineCap="round";ctx.strokeStyle=COL[type];ctx.lineWidth=lw;
+  if(type==="TROF"){ctx.setLineDash([9,6]);path(pts);ctx.stroke();ctx.restore();return;}
+  path(pts);ctx.stroke();
+  const sp=20,sz=7.5;let acc=sp/2,k=0;
+  for(let i=1;i<pts.length;i++){const [x0,y0]=pts[i-1],[x1,y1]=pts[i],dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy);if(L<1e-6)continue;
+    const tx=dx/L,ty=dy/L,nx=ty,ny=-tx;let d=acc;
+    while(d<=L){const px=x0+tx*d,py=y0+ty*d;
+      let kind=type==="COLD"?"tri":type==="WARM"?"semi":(k%2?"semi":"tri"),side=1,col=COL[type];
+      if(type==="STNRY"){side=k%2?-1:1;col=k%2?"#d62728":"#1f4fd8";}
+      ctx.fillStyle=col;ctx.beginPath();
+      if(kind==="tri"){ctx.moveTo(px-tx*sz/2,py-ty*sz/2);ctx.lineTo(px+tx*sz/2,py+ty*sz/2);ctx.lineTo(px+nx*side*sz*1.05,py+ny*side*sz*1.05);ctx.closePath();}
+      else{const a=Math.atan2(ny*side,nx*side);ctx.arc(px,py,sz/2,a-Math.PI/2,a+Math.PI/2);ctx.closePath();}
+      ctx.fill();k++;d+=sp;}
+    acc=d-L;}
+  ctx.restore();}
+
+function draw(){
+  const r=cv.getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);ctx.fillStyle="#cfe3ee";ctx.fillRect(0,0,r.width,r.height);
+  const d=S.data[S.step];
+  if(S.base&&S.base.land){ctx.fillStyle="#f3ecdc";S.base.land.forEach(rings=>{ctx.beginPath();rings.forEach(rg=>rg.forEach((p,i)=>{const q=W2S(p[0],p[1]);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);}));ctx.fill("evenodd");});}
+  grid(r);
+  if(S.base){ctx.strokeStyle="#8d97a3";ctx.lineWidth=.8;S.base.lines.forEach(l=>{path(l.map(p=>W2S(p[0],p[1])));ctx.stroke();});}
+  if(!d){return;}
+  const lv=S.level,L=d.layers[lv]||{},on=S.on[lv];
+  if(lv==="sfc"){
+    if(on.thw850&&L.thw850)drawContours(L.thw850,{col:v=>hue(v,-10,26),major:v=>v%4===0,lw:.8,label:v=>v%4===0,fmt:v=>v+"°",txt:"#7a1f1f"});
+    if(on.t2m&&L.t2m)drawContours(L.t2m,{col:v=>hue(v,-20,40),major:v=>v%8===0,lw:.9,label:v=>v%8===0,fmt:v=>v+"°",txt:"#7a1f1f"});
+    if(on.mslp&&L.mslp)drawContours(L.mslp,{col:()=>"rgba(55,65,81,.8)",major:v=>v%20===0,lw:.8,label:v=>v%8===0,fmt:String});
+  }else{
+    if(on.t&&L.t)drawContours(L.t,{col:()=>"#a4161a",major:v=>v%10===0,lw:.9,dash:[6,4],label:v=>v%10===0,fmt:v=>String(v),txt:"#a4161a"});
+    if(on.jet&&L.jet)drawContours(L.jet,{col:v=>speedCol(v/2.2),major:v=>v>=60,lw:1.3,label:v=>true,fmt:v=>String(v),txt:"#6a0572"});
+    if(on.z&&L.z)drawContours(L.z,{col:()=>"#1b3a8a",major:v=>v%(lv==="300"?480:lv==="500"?240:120)===0,lw:1,label:v=>(v/10)%(lv==="850"?6:12)===0,fmt:v=>String(Math.round(v/10)),txt:"#1b3a8a"});
+  }
+  if(on.wind&&L.wind)drawWind(L.wind,lv==="sfc"?24:34);
+  // محاور واندفاع
+  if($("oSurge").checked)(d.surges||[]).forEach(rg=>{const q=rg.map(p=>W2S(p[0],p[1]));ctx.save();path(q);ctx.closePath();ctx.fillStyle="rgba(42,157,143,.22)";ctx.strokeStyle="#2a9d8f";ctx.fill();ctx.stroke();ctx.restore();});
+  if($("oTrof").checked)(d.troughs||[]).forEach(t=>drawFront(t.coords.map(p=>W2S(p[0],p[1])),"TROF",1.6,.6));
+  const fr=document.querySelector('input[name=fr]:checked').value;
+  const F=fr==="draft"?d.fronts:fr==="strict"?(d.fronts_strict||[]):[];
+  F.forEach(f=>drawFront(f.coords.map(p=>W2S(p[0],p[1])),f.type,2.6,.95));
+  if($("oHL").checked&&lv==="sfc")(d.centers||[]).forEach(c=>{const q=W2S(c.lon,c.lat),col=c.type==="HIGH"?"#1f4fd8":"#d62728";
+    halo(c.type==="HIGH"?"H":"L",q[0],q[1],"bold 24px sans-serif",col,4);halo(String(c.p),q[0],q[1]+18,"bold 11px sans-serif",col,3);});
+  if($("oLab").checked&&S.base&&S.base.labels)S.base.labels.forEach(b=>{const q=W2S(b.lon,b.lat);if(!visible(q))return;
+    halo(b.n,q[0],q[1],(b.k==="sea"?"italic ":"")+"11px sans-serif",b.k==="sea"?"#4a7fa3":"#8b94a1",2.5);});
+  info();}
+function grid(r){ctx.save();ctx.strokeStyle="rgba(100,116,139,.28)";ctx.lineWidth=.6;ctx.fillStyle="#64748b";ctx.font="10px sans-serif";
+  for(let lo=10;lo<=80;lo+=10){const a=W2S(lo,60),b=W2S(lo,5);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.textAlign="center";ctx.fillText(lo+"°E",a[0],Math.max(10,Math.min(r.height-3,b[1]-3)));}
+  for(let la=10;la<=60;la+=10){const a=W2S(10,la),b=W2S(80,la);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.textAlign="left";ctx.fillText(la+"°N",3,a[1]-2);}
+  ctx.restore();}
+function info(){const d=S.data[S.step],s=S.idx&&S.idx.steps[S.step];if(!d||!s)return;
+  $("info").textContent=(s.fhr===0?"تحليل":"تنبؤ +"+s.fhr+"س")+" · "+s.local+" الرياض";}
+
+// ---------- لمس وتكبير
+const ptr=new Map();let pinch=0;
+cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);
+  pinch=ptr.size===2?dist():0;});
+cv.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;const o=ptr.get(e.pointerId);
+  if(ptr.size===1){S.v.ox+=e.clientX-o[0];S.v.oy+=e.clientY-o[1];ptr.set(e.pointerId,[e.clientX,e.clientY]);draw();}
+  else{ptr.set(e.pointerId,[e.clientX,e.clientY]);const dd=dist();if(pinch){const c=cen();zoom(dd/pinch,c[0],c[1]);}pinch=dd;}});
+const up=e=>{ptr.delete(e.pointerId);pinch=0;};cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+function dist(){const a=[...ptr.values()];return Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);}
+function cen(){const a=[...ptr.values()],r=cv.getBoundingClientRect();return[(a[0][0]+a[1][0])/2-r.left,(a[0][1]+a[1][1])/2-r.top];}
+function zoom(f,x,y){const s0=S.v.s,s1=Math.max(4,Math.min(80,s0*f)),k=s1/s0;S.v.ox=x-(x-S.v.ox)*k;S.v.oy=y-(y-S.v.oy)*k;S.v.s=s1;draw();}
+cv.addEventListener("wheel",e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoom(e.deltaY<0?1.15:1/1.15,e.clientX-r.left,e.clientY-r.top);},{passive:false});
+cv.addEventListener("dblclick",()=>{fit();draw();});
+
+// ---------- واجهة
+function buildLevels(){const el=$("lvl");el.innerHTML="";LEVELS.forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===S.level?"on":"";
+  b.onclick=()=>{S.level=k;buildLevels();buildLayers();draw();};el.appendChild(b);});$("leg").textContent=LEGEND[S.level];}
+function buildLayers(){const el=$("layers");el.innerHTML="";LAYERS[S.level].forEach(([n,t])=>{const l=document.createElement("label"),c=document.createElement("input");
+  c.type="checkbox";c.checked=!!S.on[S.level][n];c.onchange=()=>{S.on[S.level][n]=c.checked;draw();};l.appendChild(c);l.append(" "+t);el.appendChild(l);});}
+["oTrof","oSurge","oHL","oLab"].forEach(i=>$(i).onchange=draw);
+document.querySelectorAll("input[name=fr]").forEach(i=>i.onchange=draw);
+
+async function getJSON(name){let err;for(const b of BASEURLS){try{const r=await fetch(b+name,{cache:"no-cache"});if(r.ok)return await r.json();err=r.status;}catch(e){err=e;}}throw err;}
+async function load(i){if(!S.data[i]){$("info").textContent="تحميل…";try{S.data[i]=await getJSON(S.idx.steps[i].file);}catch(e){$("info").textContent="تعذر التحميل";return;}}
+  S.step=i;$("sl").value=i;const s=S.idx.steps[i];
+  $("lab").innerHTML=(s.fhr===0?"<b>تحليل</b>":"<b>تنبؤ +"+s.fhr+" ساعة</b>")+" · صلاحية "+s.valid.replace("T"," ")+" ("+s.local+" الرياض) · الدورة "+S.idx.cycle;draw();}
+$("sl").oninput=e=>load(+e.target.value);
+$("play").onclick=()=>{if(S.timer){clearInterval(S.timer);S.timer=null;$("play").textContent="▶ تشغيل";return;}
+  $("play").textContent="⏸ إيقاف";S.timer=setInterval(()=>{load((S.step+1)%S.idx.steps.length);},1100);};
+(async function(){
+  buildLevels();buildLayers();
+  try{S.base=await (await fetch("viewer_base.json")).json();}catch(e){}
+  try{S.idx=await getJSON("latest_index.json");}catch(e){$("info").textContent="لا بيانات بعد";return;}
+  $("sl").max=S.idx.steps.length-1;
+  const k=Math.max(0,S.idx.steps.findIndex(s=>s.fhr===S.idx.default));await load(k);
+  S.idx.steps.forEach((s,i)=>{if(i!==k)getJSON(s.file).then(d=>{S.data[i]=d;}).catch(()=>{});});
+})();
+</script>
+</body>
+</html>

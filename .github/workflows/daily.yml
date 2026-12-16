@@ -22,7 +22,7 @@ jobs:
       - name: Tests
         run: python -m pytest -q tests
       - name: Run latest cycle
-        run: python run_daily.py --fhr 0 6 12 24 36 48 72
+        run: python run_daily.py
         env:
           FRONTS_CACHE: ${{ runner.temp }}/gfs
       - name: Commit results
@@ -31,3 +31,14 @@ jobs:
           git config user.email "fronts-bot@users.noreply.github.com"
           git add docs
           git diff --cached --quiet || (git commit -m "auto: latest analysis" && git push)
+      - name: Publish live viewer data (orphan branch, no history growth)
+        run: |
+          cd docs/data
+          git init -q
+          git config user.name "fronts-bot"
+          git config user.email "fronts-bot@users.noreply.github.com"
+          git checkout -q -b data
+          git add .
+          git commit -qm "live data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -f origin data

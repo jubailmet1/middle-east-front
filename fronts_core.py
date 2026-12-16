@@ -23,8 +23,10 @@ import regional as rg
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.environ.get("FRONTS_CACHE", os.path.join(HERE, "data"))
 NOMADS = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl"
-BOX = dict(leftlon=5, rightlon=85, toplat=55, bottomlat=-5)  # أوسع من إطار الخريطة لكشف المراكز عند الأطراف
-EXTENT = (20, 70, 8, 46)                                      # إطار الخريطة
+BOX = dict(leftlon=0, rightlon=100, toplat=65, bottomlat=-5)  # منطقة التحليل الواسعة (أوروبا–أفريقيا–آسيا الوسطى)
+EXTENT = (20, 70, 8, 46)                                      # إطار الشرق الأوسط (المراجعة والتقييم)
+WIDE = (10, 80, 5, 60)                                        # إطار العارض الواسع
+UPPER = (850, 500, 300)                                       # مستويات الطبقات العلوية
 LEVELS = (1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600)
 EMPTY = ["valid", "feature", "strength", "geometry"]
 
@@ -41,14 +43,14 @@ def grib_url(cycle, fhr, levels=LEVELS):
     d, h = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
     q = ("dir=%%2Fgfs.%s%%2F%s%%2Fatmos&file=gfs.t%sz.pgrb2.0p25.f%03d" % (d, h, h, fhr)
          + "&var_PRMSL=on&var_HGT=on&var_PRES=on&var_TMP=on&var_RH=on&var_UGRD=on&var_VGRD=on"
-         + "&lev_mean_sea_level=on&lev_surface=on&lev_10_m_above_ground=on" + "".join("&lev_%d_mb=on" % l for l in levels)
+         + "&lev_mean_sea_level=on&lev_surface=on&lev_10_m_above_ground=on&lev_2_m_above_ground=on" + "".join("&lev_%d_mb=on" % l for l in levels)
          + "&subregion=" + "".join("&%s=%s" % kv for kv in BOX.items()))
     return NOMADS + "?" + q
 
 
 def fetch(cycle, fhr, levels=LEVELS):
     os.makedirs(CACHE, exist_ok=True)
-    tag = "ml" if len(levels) > 1 else "p%d" % levels[0]
+    tag = "ml" if len(levels) > 4 else "p" + "-".join(str(l) for l in levels)
     path = os.path.join(CACHE, "gfs_%s_%s_f%03d.grib2" % (tag, cycle.strftime("%Y%m%d%H"), fhr))
     if os.path.exists(path) and os.path.getsize(path) > 1000:
         return path
@@ -78,7 +80,7 @@ def get_field(cycle, fhr, levels=LEVELS, tries=4):
 
 # ----------------------------------------------------------------------------- كشف
 def find_centers(lon, lat, p, elev, min_prom=1.5, size_deg=10.0, edge=2.0,
-                 max_elev=1000.0, margin=0.5):
+                 max_elev=1000.0, margin=0.5, extent=None):
     """مراكز الضغط: قيم قصوى/دنيا محلية على حقل مصقول.
 
     شروط القبول: بروز عن متوسط المحيط (±5°) لا يقل عن min_prom هيكتوباسكال، وبعيد عن حدود
@@ -90,7 +92,8 @@ def find_centers(lon, lat, p, elev, min_prom=1.5, size_deg=10.0, edge=2.0,
     n = int(size_deg / step) | 1
     local_mean = uniform_filter(ps, size=n, mode="nearest")
     high_ground = maximum_filter(elev, size=int(1.0 / step) | 1) > max_elev
-    ext = (EXTENT[0] + margin, EXTENT[1] - margin, EXTENT[2] + margin, EXTENT[3] - margin)
+    E = extent or WIDE
+    ext = (E[0] + margin, E[1] - margin, E[2] + margin, E[3] - margin)
     inner = (lon.min() + edge, lon.max() - edge, lat.min() + edge, lat.max() - edge)
     rows = []
     for kind, flt, sign in (("HIGH", maximum_filter, 1), ("LOW", minimum_filter, -1)):
@@ -120,6 +123,7 @@ class Analysis:
     surges: list = dataclasses.field(default_factory=list)
     fronts_strict: object = None          # الجبهات بالعتبات المتحفظة (عند وضع المسودة)
     theta: object = None                 # θw عند مستوى الكشف (K) أو None
+    extra: dict = dataclasses.field(default_factory=dict)   # حقول الطبقات للعارض الواسع
     note: str = ""
 
     @property
@@ -130,20 +134,20 @@ class Analysis:
 def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=True,
             sigma_deg=0.75, gmin=2.5, gtheta_min=1.5, min_len_km=500.0, min_lat=18.0, regional=True):
     """تنزيل + كشف. cycle=None ⇒ أحدث دورة متاحة (مع الرجوع للأقدم عند الحاجة)."""
-    levels = LEVELS if mode == "agl" else (level,)
+    levels = LEVELS if mode == "agl" else tuple(dict.fromkeys((level,) + UPPER))
     if cycle is None:
         cycle, path = get_field(latest_cycle(), fhr, levels)
     else:
         path = fetch(cycle, fhr, levels)
 
-    def opn(lv):
+    def opn(lv, **extra_keys):
         return xr.open_dataset(path, engine="cfgrib", backend_kwargs={
-            "indexpath": "", "filter_by_keys": {"typeOfLevel": lv}})
+            "indexpath": "", "filter_by_keys": {"typeOfLevel": lv, **extra_keys}})
     ds, dso, dsi = opn("meanSea"), opn("surface"), opn("isobaricInhPa")
     lon, lat = ds.longitude.values.astype(float), ds.latitude.values.astype(float)
     p = ds.prmsl.values / 100.0
     valid = pd.Timestamp(ds.valid_time.values).to_pydatetime()
-    centers = find_centers(lon, lat, p, dso.orog.values)
+    centers = find_centers(lon, lat, p, dso.orog.values, extent=WIDE)
     centers["valid"] = valid
     params = dict(mode=mode, level=level, agl=agl, sigma_deg=sigma_deg, gmin=gmin,
                   gtheta_min=gtheta_min, min_len_km=min_len_km, min_lat=min_lat)
@@ -170,16 +174,34 @@ def analyse(cycle=None, fhr=0, mode="isobaric", level=850, agl=800.0, detect=Tru
         theta = fa.theta_w(g(dsi.t), g(dsi.r), float(level))
     except Exception:
         theta = None
+    extra = {}
+    try:                                   # طبقات العارض الواسع (سطحية + 850/500/300)
+        lv2 = np.atleast_1d(dsi.isobaricInhPa.values)
+        for L in UPPER:
+            k2 = int(np.argmin(abs(lv2 - L)))
+            if abs(lv2[k2] - L) > 1 or dsi.t.values.ndim != 3:
+                continue
+            extra[L] = dict(z=dsi.gh.values[k2], t=dsi.t.values[k2] - 273.15,
+                            u=dsi.u.values[k2], v=dsi.v.values[k2])
+        try:
+            d10 = opn("heightAboveGround", level=10)
+            extra["u10"], extra["v10"] = d10.u10.values, d10.v10.values
+            d2 = opn("heightAboveGround", level=2)
+            extra["t2m"] = d2.t2m.values - 273.15
+        except Exception:
+            pass
+    except Exception:
+        extra = {}
     troughs, surges = pd.DataFrame([], columns=EMPTY), []
     if detect and regional:
-        troughs = rg.detect_troughs(lon, lat, p, dso.orog.values, valid_time=valid)
+        troughs = rg.detect_troughs(lon, lat, p, dso.orog.values, valid_time=valid, extent=WIDE)
         try:                                  # الرياح 10 م قد لا تكون في ملفات قديمة مخزّنة
-            d10 = opn("heightAboveGround")
+            d10 = opn("heightAboveGround", level=10)
             surges = rg.detect_surges(lon, lat, d10.u10.values, d10.v10.values)
         except Exception:
             surges = []
     return Analysis("GFS", cycle, fhr, valid, lon, lat, p, centers, fronts, troughs, params,
-                    surges=surges, theta=theta)
+                    surges=surges, theta=theta, extra=extra)
 
 
 DRAFT = dict(gmin=1.8, gtheta_min=1.0, min_len_km=400.0)   # عتبات حساسة: مسودة للمراجعة البشرية
@@ -239,8 +261,16 @@ def theta_lines(lon, lat, th, interval=2.0, sigma_deg=0.5, pad=2.0, simplify=0.0
 
 def to_case(an, interval=4):
     """حالة JSON للمراجعة والتقييم والأرشفة (مخطط case_v1)."""
+    bx = box(*(EXTENT[0], EXTENT[2], EXTENT[1], EXTENT[3]))
+
     def front_rows(df):
-        return [{"type": r.feature, "coords": _r(r.geometry.coords)} for _, r in df.iterrows()]
+        rows = []
+        for _, r in df.iterrows():
+            g = r.geometry.intersection(bx)             # المراجعة والتقييم داخل إطار الشرق الأوسط فقط
+            for part in (list(g.geoms) if g.geom_type == "MultiLineString" else [g]):
+                if part.geom_type == "LineString" and part.length > 1.5:
+                    rows.append({"type": r.feature, "coords": _r(part.coords)})
+        return rows
     return {
         "schema": "case_v1",
         "id": an.id, "model": an.model,
@@ -249,7 +279,8 @@ def to_case(an, interval=4):
         "extent": list(EXTENT),
         "params": an.params,
         "centers": [{"type": r.feature, "p": int(r.strength), "lon": round(r.geometry.x, 2),
-                     "lat": round(r.geometry.y, 2)} for _, r in an.centers.iterrows()],
+                     "lat": round(r.geometry.y, 2)} for _, r in an.centers.iterrows()
+                    if EXTENT[0] <= r.geometry.x <= EXTENT[1] and EXTENT[2] <= r.geometry.y <= EXTENT[3]],
         "fronts": front_rows(an.fronts),
         "fronts_strict": front_rows(an.fronts_strict) if an.fronts_strict is not None else None,
         "troughs": front_rows(an.troughs),

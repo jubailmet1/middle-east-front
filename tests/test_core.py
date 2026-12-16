@@ -132,3 +132,28 @@ def test_consensus_two_models():
     c = consensus(a, b, tol_km=100)
     assert len(c.agreed) == 1 and c.agreed.iloc[0].feature == "COLD"
     assert len(c.only_a) == 1 and len(c.only_b) == 1
+
+
+def test_view_json_structure_and_clipping():
+    import numpy as np
+    import pandas as pd
+    from shapely.geometry import LineString, Point
+    import fronts_core as fc
+    import viewdata as vd
+    lon = np.arange(0, 100.01, 0.5); lat = np.arange(-5, 65.01, 0.5)
+    LL, LA = np.meshgrid(lon, lat)
+    p = 1015 + 8 * np.sin(np.deg2rad(LL * 3)) + 0 * LA
+    cols = ["valid", "feature", "strength", "geometry"]
+    fr = pd.DataFrame([(None, "COLD", None, LineString([(30, 40), (35, 45), (120, 50)]))], columns=cols)
+    cen = pd.DataFrame([(None, "HIGH", 1030, Point(40, 40))], columns=cols)
+    ex = {850: dict(z=1500 + 0 * p, t=5 + 0 * p, u=5 + 0 * p, v=0 * p),
+          "u10": 3 + 0 * p, "v10": 0 * p, "t2m": 10 + 0 * p}
+    import datetime as dt
+    an = fc.Analysis("GFS", dt.datetime(2026, 1, 1), 0, dt.datetime(2026, 1, 1), lon, lat, p, cen, fr,
+                     pd.DataFrame([], columns=cols), {}, extra=ex)
+    v = vd.to_view(an)
+    assert v["schema"] == "view_v1" and v["extent"] == list(fc.WIDE)
+    xs = [c[0] for c in v["fronts"][0]["coords"]]
+    assert max(xs) <= fc.WIDE[1] + 1e-6                      # الجبهة قُصَّت عند حدود الإطار
+    assert v["layers"]["sfc"]["wind"]["nx"] > 10 and "850" in v["layers"] and "500" not in v["layers"]
+    assert len(fc.to_case(an)["fronts"]) == 1                # حالة المراجعة تُقصّ عند إطار الشرق الأوسط
